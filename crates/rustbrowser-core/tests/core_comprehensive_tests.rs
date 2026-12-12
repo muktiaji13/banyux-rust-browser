@@ -4,6 +4,10 @@
 use rustbrowser_core::config::{
     sanitize_profile_name, AppPaths, BrowserConfig, SearchEngineKind, ThemePreference,
 };
+use rustbrowser_core::omnibox::{
+    is_local_or_private_host, is_safe_external_uri, resolve_omnibox_input, HttpsUpgradeTracker,
+    OmniboxResolution,
+};
 use rustbrowser_core::storage::ProfileStore;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -102,4 +106,76 @@ fn storage_bookmarks_history_downloads_and_session_isolation() {
     let (tabs, active) = store_a.load_session_tabs().expect("load session");
     assert_eq!(tabs, vec!["https://example.com/", "banyux://newtab/"]);
     assert_eq!(active, 1);
+}
+
+#[test]
+fn omnibox_classifies_urls_searches_local_exemptions_and_blocks_unsafe_schemes() {
+    assert_eq!(
+        resolve_omnibox_input("youtube.com", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Navigate("https://youtube.com/".to_string())
+    );
+    assert_eq!(
+        resolve_omnibox_input("http://127.0.0.1:8080/api", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Navigate("http://127.0.0.1:8080/api".to_string())
+    );
+    assert_eq!(
+        resolve_omnibox_input("localhost:3000", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Navigate("http://localhost:3000/".to_string())
+    );
+    assert_eq!(
+        resolve_omnibox_input("http://router.local/status", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Navigate("http://router.local/status".to_string())
+    );
+    assert_eq!(
+        resolve_omnibox_input("rust 1.80 release", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Navigate(
+            "https://www.google.com/search?q=rust+1.80+release".to_string()
+        )
+    );
+    assert_eq!(
+        resolve_omnibox_input("banyux://history", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Internal("banyux://history/".to_string())
+    );
+    assert!(matches!(
+        resolve_omnibox_input("javascript:alert(1)", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Blocked { .. }
+    ));
+    assert!(matches!(
+        resolve_omnibox_input("mailto:-f/etc/passwd", SearchEngineKind::Google, None, true),
+        OmniboxResolution::Blocked { .. }
+    ));
+
+    assert!(is_local_or_private_host("localhost"));
+    assert!(is_local_or_private_host("app.localhost"));
+    assert!(is_local_or_private_host("127.0.0.1"));
+    assert!(is_local_or_private_host("::1"));
+    assert!(is_local_or_private_host("nas.local"));
+    assert!(is_local_or_private_host("192.168.1.1"));
+    assert!(is_local_or_private_host("10.0.0.5"));
+    assert!(is_local_or_private_host("172.16.4.2"));
+    assert!(!is_local_or_private_host("172.32.0.1"));
+    assert!(!is_local_or_private_host("youtube.com"));
+
+    assert!(is_safe_external_uri("mailto:hello@example.com").is_ok());
+    assert!(is_safe_external_uri("mailto:-oProxyCommand=id").is_err());
+    assert!(is_safe_external_uri("javascript:alert(1)").is_err());
+}
+
+#[test]
+fn https_upgrade_tracker_prevents_upgrade_fallback_loops() {
+    let mut tracker = HttpsUpgradeTracker::default();
+    assert!(!tracker.is_pending_upgrade(1, "legacy.example"));
+    assert!(!tracker.is_http_exempt(1, "legacy.example"));
+
+    tracker.mark_upgraded(1, "legacy.example");
+    assert!(tracker.is_pending_upgrade(1, "legacy.example"));
+
+    tracker.grant_http_fallback(1, "legacy.example");
+    assert!(!tracker.is_pending_upgrade(1, "legacy.example"));
+    assert!(tracker.is_http_exempt(1, "legacy.example"));
+    // Separate tab stays protected until exempted
+    assert!(!tracker.is_http_exempt(2, "legacy.example"));
+
+    tracker.clear_tab(1);
+    assert!(!tracker.is_http_exempt(1, "legacy.example"));
 }
