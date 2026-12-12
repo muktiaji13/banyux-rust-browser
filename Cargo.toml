@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/rustbrowser-core",
     "crates/rustbrowser-ui",
+    "apps/banyux-rust-browser",
 ]
 
 [workspace.package]
