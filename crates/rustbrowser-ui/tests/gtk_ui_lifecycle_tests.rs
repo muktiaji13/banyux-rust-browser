@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mukutist
 
+use gtk4::gio;
+use gtk4::prelude::*;
+use webkit6::prelude::*;
 use rustbrowser_core::config::{AppPaths, BrowserConfig};
 use rustbrowser_ui::profile_session::ProfileSession;
 use rustbrowser_ui::tab::{is_trusted_bridge_uri, BrowserTab, TabCallbacks};
+use rustbrowser_ui::window::{BrowserWindow, WindowLaunchOptions};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -99,7 +103,7 @@ fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
                 on_internal_action: Box::new(move |_tab_id, payload| {
                     bridge_clone.borrow_mut().push(payload.to_string());
                 }),
-                on_permission_prompt: Box::new(|_, _| false),
+                on_permission_prompt: Box::new(|_, _, req| req.deny()),
             },
         );
 
@@ -127,6 +131,70 @@ fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
         assert!(*meta_updates.borrow() >= 1);
         assert!(tab.favicon_paintable().is_some());
 
+        drain_main_context(150);
+    });
+}
+
+#[test]
+fn browser_window_manages_live_tabs_omnibox_icons_and_shutdown() {
+    gtk4::test_synced(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let paths = AppPaths::from_test_root(tmp.path());
+
+        let app = gtk4::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).expect("register app");
+
+        let spawned = Rc::new(RefCell::new(Vec::<WindowLaunchOptions>::new()));
+        let spawned_cb = spawned.clone();
+
+        let bw = BrowserWindow::build(
+            &app,
+            paths,
+            WindowLaunchOptions {
+                initial_urls: vec!["banyux://newtab/".to_string()],
+                profile_name: Some("default".to_string()),
+                is_private: false,
+                maximize: false,
+            },
+            Rc::new(move |opts| {
+                spawned_cb.borrow_mut().push(opts);
+            }),
+        )
+        .expect("build BrowserWindow");
+
+        assert_eq!(bw.tab_count(), 1);
+        assert_eq!(bw.profile_name(), "default");
+        assert!(!bw.is_private());
+
+        // Hamburger menu must have icons on every single action row
+        assert!(bw.hamburger_all_rows_have_icons());
+
+        // Open a second tab and switch back & forth without destroying or reloading tab 0
+        bw.open_tab_uri("banyux://bookmarks/");
+        assert_eq!(bw.tab_count(), 2);
+        assert_eq!(bw.active_tab_index(), 1);
+        drain_main_context(350);
+
+        let webview_ptr_0 = bw.tab_widget_id(0).expect("tab 0 widget");
+        bw.switch_tab(0);
+        assert_eq!(bw.active_tab_index(), 0);
+        assert_eq!(bw.tab_widget_id(0).expect("tab 0 kept alive"), webview_ptr_0);
+
+        // Omnibox submission updates active tab URL cleanly
+        bw.submit_omnibox("banyux://history/");
+        drain_main_context(300);
+        assert_eq!(bw.active_uri(), "banyux://history/");
+
+        // Close tab 1 cleanly and reopen via recently closed
+        bw.close_tab_index(1);
+        assert_eq!(bw.tab_count(), 1);
+        bw.reopen_closed_tab();
+        assert_eq!(bw.tab_count(), 2);
+
+        // Shutdown window cleanly
+        bw.gtk_window().close();
         drain_main_context(150);
     });
 }

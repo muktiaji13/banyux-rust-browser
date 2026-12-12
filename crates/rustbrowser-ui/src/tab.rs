@@ -26,7 +26,7 @@ pub fn is_trusted_bridge_uri(uri: Option<&str>) -> bool {
 pub type MetaChangedCallback = Box<dyn Fn(u64)>;
 pub type OpenNewTabCallback = Box<dyn Fn(&str) -> Option<gtk4::Widget>>;
 pub type InternalActionCallback = Box<dyn Fn(u64, &serde_json::Value)>;
-pub type PermissionPromptCallback = Box<dyn Fn(&str, &str) -> bool>;
+pub type PermissionPromptCallback = Box<dyn Fn(&str, &str, webkit6::PermissionRequest)>;
 
 /// Callback hooks emitted by a `BrowserTab` back to its owning `BrowserWindow`.
 pub struct TabCallbacks {
@@ -348,11 +348,7 @@ impl BrowserTab {
                     "device permission"
                 };
 
-                if (tab.callbacks.on_permission_prompt)(origin, perm_name) {
-                    request.allow();
-                } else {
-                    request.deny();
-                }
+                (tab.callbacks.on_permission_prompt)(origin, perm_name, request.clone());
                 true
             });
 
