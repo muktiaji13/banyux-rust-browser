@@ -2,18 +2,23 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="$(awk -F'"' '/^version = / { print $2; exit }' "${ROOT_DIR}/Cargo.toml")"
+VERSION="${PKG_VERSION:-$(awk -F'"' '/^version = / { print $2; exit }' "${ROOT_DIR}/Cargo.toml")}"
 ARCH="${DEB_ARCH:-amd64}"
 PKG_NAME="banyux-rust-browser"
-OUT_DIR="${ROOT_DIR}/dist"
+OUT_DIR="${OUT_DIR:-${ROOT_DIR}/dist}"
+mkdir -p "${OUT_DIR}"
+OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 STAGE="${OUT_DIR}/deb-stage-${PKG_NAME}_${VERSION}_${ARCH}"
 DEB_PATH="${OUT_DIR}/${PKG_NAME}_${VERSION}_${ARCH}.deb"
 
 rm -rf "${STAGE}"
-mkdir -p "${OUT_DIR}" "${STAGE}/DEBIAN" "${STAGE}/usr/bin" "${STAGE}/usr/share/applications" "${STAGE}/usr/share/doc/${PKG_NAME}"
+mkdir -p "${STAGE}/DEBIAN" "${STAGE}/usr/bin" "${STAGE}/usr/share/applications" "${STAGE}/usr/share/doc/${PKG_NAME}"
 
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
-export RUSTFLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/src ${RUSTFLAGS:-}"
+REMAP_FLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/src"
+if [[ "${RUSTFLAGS:-}" != *"${REMAP_FLAGS}"* ]]; then
+    export RUSTFLAGS="${REMAP_FLAGS} ${RUSTFLAGS:-}"
+fi
 cargo build --manifest-path "${ROOT_DIR}/Cargo.toml" --release -p "${PKG_NAME}"
 
 BIN_SRC="${ROOT_DIR}/target/release/${PKG_NAME}"

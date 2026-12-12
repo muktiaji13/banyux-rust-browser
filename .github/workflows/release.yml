@@ -1,0 +1,64 @@
+name: Release BANYUX Rust Browser
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-ubuntu-2404:
+    name: Build, Verify & Release (Ubuntu 24.04 amd64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install GTK4, WebKitGTK 6.0, Xvfb & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev desktop-file-utils \
+            libgtk-4-dev libwebkitgtk-6.0-dev libsqlite3-dev \
+            xvfb xauth dbus-x11 bubblewrap xdg-dbus-proxy
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Run Clippy & headless Xvfb test suite
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          GTK_A11Y: none
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          xvfb-run -a -s "-screen 0 1366x800x24" cargo test --workspace -- --test-threads=1
+
+      - name: Build & verify .deb, .tar.gz, and SHA256SUMS
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ -z "${VERSION}" || "${VERSION}" == "${GITHUB_REF_NAME}" ]]; then
+            VERSION="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          fi
+          chmod +x ./scripts/*.sh
+          ./scripts/build-release-assets.sh "${VERSION}" dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          sudo apt-get install -y "./dist/banyux-rust-browser_${VERSION}_amd64.deb"
+          /usr/bin/banyux-rust-browser --version
+          /usr/bin/banyux-rust-browser --status-json
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          generate_release_notes: true

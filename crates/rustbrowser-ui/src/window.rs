@@ -1311,6 +1311,9 @@ impl BrowserWindow {
                         if let Some(theme) = ThemePreference::from_slug(theme_slug) {
                             cfg.theme = theme;
                             apply_browser_theme(theme);
+                            for slot in self.tabs.borrow().iter() {
+                                slot.tab.apply_theme_to_webview(theme);
+                            }
                         }
                     }
                     if let Some(v) = payload.get("https_first").and_then(|v| v.as_bool()) {

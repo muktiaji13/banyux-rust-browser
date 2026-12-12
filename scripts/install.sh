@@ -35,7 +35,10 @@ fi
 
 echo "==> Building release binary (banyux-rust-browser)..."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
-export RUSTFLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/src ${RUSTFLAGS:-}"
+REMAP_FLAGS="--remap-path-prefix=${HOME}=/build --remap-path-prefix=${ROOT_DIR}=/src"
+if [[ "${RUSTFLAGS:-}" != *"${REMAP_FLAGS}"* ]]; then
+    export RUSTFLAGS="${REMAP_FLAGS} ${RUSTFLAGS:-}"
+fi
 cargo build --manifest-path "${ROOT_DIR}/Cargo.toml" --release -p banyux-rust-browser
 
 BIN_SRC="${ROOT_DIR}/target/release/banyux-rust-browser"

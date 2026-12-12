@@ -2,11 +2,34 @@
 // Copyright (C) 2026 Mukutist
 
 use gtk4::gdk;
+use gtk4::glib;
+use gtk4::prelude::*;
 use rustbrowser_core::config::ThemePreference;
 use std::cell::RefCell;
 
 thread_local! {
     static ACTIVE_PROVIDER: RefCell<Option<gtk4::CssProvider>> = const { RefCell::new(None) };
+}
+
+/// Returns whether dark mode is effectively active for the given preference.
+pub fn resolved_is_dark(pref: ThemePreference) -> bool {
+    match pref {
+        ThemePreference::Dark => true,
+        ThemePreference::Light => false,
+        ThemePreference::System => gtk4::Settings::default()
+            .map(|s| {
+                if let Some(pspec) = s.find_property("gtk-interface-color-scheme") {
+                    let val = s.property_value("gtk-interface-color-scheme");
+                    if let Some(ec) = glib::EnumClass::with_type(pspec.value_type()) {
+                        if let Ok(code) = val.get::<i32>() {
+                            return ec.value(code).is_some_and(|v| v.nick() == "dark");
+                        }
+                    }
+                }
+                s.is_gtk_application_prefer_dark_theme()
+            })
+            .unwrap_or(true),
+    }
 }
 
 fn css_for_theme(pref: ThemePreference) -> String {
@@ -282,12 +305,71 @@ popover.banyux-popover > contents {{
   font-size: 12px;
   color: {muted_fg};
 }}
+
+.banyux-find-bar entry {{
+  background-color: {omnibox_bg};
+  color: {text_fg};
+  border: 1px solid {omnibox_border};
+  border-radius: 8px;
+}}
+
+popover.banyux-popover separator {{
+  background-color: {border};
+  min-height: 1px;
+  margin: 4px 0;
+}}
+
+scrollbar trough {{
+  background-color: transparent;
+}}
+
+scrollbar slider {{
+  background-color: {border};
+  border-radius: 999px;
+  min-width: 6px;
+  min-height: 6px;
+}}
+
+scrollbar slider:hover {{
+  background-color: {accent};
+}}
+
+tooltip, tooltip.background {{
+  background-color: {surface_bg};
+  color: {text_fg};
+  border: 1px solid {border};
+  border-radius: 8px;
+}}
 "#
     )
 }
 
-/// Applies or hot-swaps the BANYUX Blue / Dark Slate CSS theme on the default GDK display.
+/// Applies or hot-swaps the BANYUX Blue / Dark Slate CSS theme on the default GDK display,
+/// and syncs GTK color-scheme settings so GTK widgets and WebKit `prefers-color-scheme` match.
 pub fn apply_browser_theme(pref: ThemePreference) {
+    if let Some(settings) = gtk4::Settings::default() {
+        if let Some(pspec) = settings.find_property("gtk-interface-color-scheme") {
+            let nick = match pref {
+                ThemePreference::Dark => "dark",
+                ThemePreference::Light => "light",
+                ThemePreference::System => "default",
+            };
+            if let Some(ec) = glib::EnumClass::with_type(pspec.value_type()) {
+                if let Some(val) = ec.to_value_by_nick(nick) {
+                    settings.set_property_from_value("gtk-interface-color-scheme", &val);
+                }
+            }
+        } else {
+            match pref {
+                ThemePreference::Dark => settings.set_gtk_application_prefer_dark_theme(true),
+                ThemePreference::Light => settings.set_gtk_application_prefer_dark_theme(false),
+                ThemePreference::System => {
+                    settings.reset_property("gtk-application-prefer-dark-theme")
+                }
+            }
+        }
+    }
+
     let Some(display) = gdk::Display::default() else {
         return;
     };

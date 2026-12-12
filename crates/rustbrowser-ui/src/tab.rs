@@ -3,10 +3,11 @@
 
 use crate::icons::banyux_brand_texture_16;
 use crate::profile_session::ProfileSession;
+use crate::theme::resolved_is_dark;
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::prelude::*;
-use rustbrowser_core::config::{AppPaths, BrowserConfig};
+use rustbrowser_core::config::{AppPaths, BrowserConfig, ThemePreference};
 use rustbrowser_core::omnibox::{
     extract_host_from_url, is_local_or_private_host, is_safe_external_uri, HttpsUpgradeTracker,
 };
@@ -93,10 +94,21 @@ impl BrowserTab {
             loading_internal_html: Cell::new(false),
         });
 
+        tab.apply_theme_to_webview(config.borrow().theme);
         tab.bind_bridge();
         tab.bind_webview_signals();
         tab.load_uri(initial_uri);
         tab
+    }
+
+    /// Sets the WebView backing color so loading/empty pages follow Dark or Light mode with zero white flash.
+    pub fn apply_theme_to_webview(&self, pref: ThemePreference) {
+        let rgba = if resolved_is_dark(pref) {
+            gdk::RGBA::new(11.0 / 255.0, 18.0 / 255.0, 32.0 / 255.0, 1.0)
+        } else {
+            gdk::RGBA::new(1.0, 1.0, 1.0, 1.0)
+        };
+        self.webview.set_background_color(&rgba);
     }
 
     fn bind_bridge(self: &Rc<Self>) {
