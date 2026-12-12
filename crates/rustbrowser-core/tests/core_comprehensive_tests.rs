@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mukutist
 
+use rustbrowser_core::adblock::content_blocker_rules_json;
 use rustbrowser_core::config::{
     sanitize_profile_name, AppPaths, BrowserConfig, SearchEngineKind, ThemePreference,
 };
+use rustbrowser_core::download_safety::resolve_safe_download_path;
 use rustbrowser_core::omnibox::{
     is_local_or_private_host, is_safe_external_uri, resolve_omnibox_input, HttpsUpgradeTracker,
     OmniboxResolution,
+};
+use rustbrowser_core::pages::{
+    escape_html, render_internal_page, render_warning_page, InternalPageData, WarningPageKind,
 };
 use rustbrowser_core::storage::ProfileStore;
 use std::fs;
@@ -178,4 +183,174 @@ fn https_upgrade_tracker_prevents_upgrade_fallback_loops() {
 
     tracker.clear_tab(1);
     assert!(!tracker.is_http_exempt(1, "legacy.example"));
+}
+
+#[test]
+fn adblock_rules_are_valid_webkit_content_blocker_json() {
+    let raw = content_blocker_rules_json();
+    let parsed: serde_json::Value = serde_json::from_str(raw).expect("valid JSON");
+    let rules = parsed.as_array().expect("top-level JSON array");
+    assert!(
+        rules.len() >= 10,
+        "expected comprehensive tracker/ad rule list"
+    );
+
+    let mut has_block = false;
+    let mut has_hide = false;
+    for rule in rules {
+        let obj = rule.as_object().expect("rule object");
+        let trigger = obj.get("trigger").and_then(|v| v.as_object()).expect("trigger");
+        let action = obj.get("action").and_then(|v| v.as_object()).expect("action");
+        let url_filter = trigger
+            .get("url-filter")
+            .and_then(|v| v.as_str())
+            .expect("url-filter string");
+        assert!(!url_filter.is_empty());
+
+        let action_type = action
+            .get("type")
+            .and_then(|v| v.as_str())
+            .expect("action type");
+        match action_type {
+            "block" => has_block = true,
+            "css-display-none" => {
+                let selector = action
+                    .get("selector")
+                    .and_then(|v| v.as_str())
+                    .expect("selector");
+                assert!(!selector.is_empty());
+                has_hide = true;
+            }
+            other => panic!("unexpected content blocker action type: {other}"),
+        }
+    }
+    assert!(has_block && has_hide);
+}
+
+#[test]
+fn download_safety_blocks_symlinks_traversal_and_flags_executables() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dl_dir = tmp.path().join("downloads");
+    fs::create_dir_all(&dl_dir).expect("mkdir");
+
+    // Path traversal is stripped to basename
+    let (p1, exec1) = resolve_safe_download_path(&dl_dir, "../../etc/passwd").expect("sanitized");
+    assert_eq!(p1, dl_dir.join("passwd"));
+    assert!(!exec1);
+
+    // Windows slashes and control chars also stripped
+    let (p2, exec2) = resolve_safe_download_path(&dl_dir, "evil\\..\\report.pdf").expect("sanitized");
+    assert_eq!(p2, dl_dir.join("report.pdf"));
+    assert!(!exec2);
+
+    // Collision suffixing "(1)", "(2)"
+    fs::write(&p2, b"first").expect("write existing");
+    let (p2_dup, _) = resolve_safe_download_path(&dl_dir, "report.pdf").expect("unique");
+    assert_eq!(p2_dup, dl_dir.join("report (1).pdf"));
+    fs::write(&p2_dup, b"second").expect("write existing dup");
+    let (p2_dup2, _) = resolve_safe_download_path(&dl_dir, "report.pdf").expect("unique 2");
+    assert_eq!(p2_dup2, dl_dir.join("report (2).pdf"));
+
+    // Executable detection
+    for exe_name in ["setup.sh", "Banyux.AppImage", "pkg.deb", "inst.run", "tool.bin", "run.exe", "a.py"] {
+        let (_, is_exec) = resolve_safe_download_path(&dl_dir, exe_name).expect("exe path");
+        assert!(is_exec, "{exe_name} must be flagged executable");
+    }
+
+    // Empty / dot names become safe fallback filename
+    let (p_empty, _) = resolve_safe_download_path(&dl_dir, "..").expect("fallback");
+    assert_eq!(p_empty.parent(), Some(dl_dir.as_path()));
+    assert_ne!(p_empty.file_name().and_then(|s| s.to_str()), Some(".."));
+
+    // Reject if download root itself is a symlink
+    let symlink_root = tmp.path().join("symlink-dl");
+    std::os::unix::fs::symlink(&dl_dir, &symlink_root).expect("symlink");
+    assert!(resolve_safe_download_path(&symlink_root, "file.txt").is_err());
+
+    // Reject if chosen target path already exists as a symlink
+    let symlink_target = dl_dir.join("sneaky.txt");
+    std::os::unix::fs::symlink("/etc/hosts", &symlink_target).expect("symlink target");
+    // Because resolve_safe_download_path resolves a unique non-existing path, any pre-existing symlink
+    // at candidate triggers suffix skipping or rejection if parent isn't real dir; test explicitly checks no overwrite of symlink
+    let (p_safe, _) = resolve_safe_download_path(&dl_dir, "sneaky.txt").expect("skips symlink");
+    assert_ne!(p_safe, symlink_target);
+}
+
+#[test]
+fn internal_pages_escape_html_and_lock_csp() {
+    assert_eq!(
+        escape_html("<script>alert(\"x&y\")</script>"),
+        "&lt;script&gt;alert(&quot;x&amp;y&quot;)&lt;/script&gt;"
+    );
+
+    let store = ProfileStore::open_in_memory().expect("store");
+    store
+        .add_bookmark("https://evil.test/?q=<script>alert(1)</script>", "<img onerror=alert(1)>")
+        .expect("bookmark");
+    store
+        .record_visit(
+            "https://very-long-url.example/path/with/<script>xss</script>/and/long/segment/0123456789abcdef0123456789abcdef0123456789abcdef",
+            "<b>Bad Title</b>",
+        )
+        .expect("visit");
+    store
+        .record_download("https://dl.example/app.sh", "/tmp/app\".sh", "app\".sh")
+        .expect("dl");
+
+    let snapshot = InternalPageData {
+        config: BrowserConfig::default(),
+        profile_name: "default".to_string(),
+        profiles: vec!["default".to_string(), "work".to_string()],
+        is_private: false,
+        bookmarks: store.list_bookmarks().expect("bookmarks"),
+        history: store.list_history(50).expect("history"),
+        downloads: store.list_downloads(50).expect("downloads"),
+        version: "0.1.0-beta".to_string(),
+    };
+
+    for uri in [
+        "banyux://newtab",
+        "banyux://bookmarks",
+        "banyux://history",
+        "banyux://downloads",
+        "banyux://settings",
+        "banyux://about",
+    ] {
+        let (html, title) = render_internal_page(uri, &snapshot);
+        assert!(!title.is_empty());
+        assert!(
+            html.contains("Content-Security-Policy") && html.contains("default-src 'none'"),
+            "{uri} missing strict CSP"
+        );
+        assert!(
+            !html.contains("<script>alert(1)</script>")
+                && !html.contains("<script>xss</script>")
+                && !html.contains("<img onerror=alert(1)>")
+                && !html.contains("<b>Bad Title</b>"),
+            "{uri} failed HTML escaping"
+        );
+        assert!(!html.contains('\u{2014}'), "{uri} must not contain em-dash");
+    }
+
+    let (_, _) = render_internal_page("banyux://history", &snapshot);
+    let (hist_html, _) = render_internal_page("banyux://history", &snapshot);
+    assert!(hist_html.contains("overflow-wrap: anywhere"));
+
+    let http_warn = render_warning_page(
+        WarningPageKind::HttpOnlyFallback,
+        "http://legacy.example/<bad>",
+        "HTTPS upgrade timed out",
+    );
+    assert!(http_warn.contains("banyuxBridge.postMessage"));
+    assert!(http_warn.contains("Continue to HTTP Site"));
+    assert!(!http_warn.contains("http://legacy.example/<bad>"));
+
+    let tls_warn = render_warning_page(
+        WarningPageKind::UntrustedCertificate,
+        "https://selfsigned.local/",
+        "Unknown issuer <cert>",
+    );
+    assert!(tls_warn.contains("banyuxBridge.postMessage"));
+    assert!(tls_warn.contains("Allow for This Session"));
+    assert!(!tls_warn.contains("<cert>"));
 }
