@@ -217,24 +217,18 @@ impl BrowserTab {
                     return true;
                 }
 
-                if let Some(rest) = uri_str.strip_prefix("http://") {
-                    if tab.config.borrow().https_first {
-                        if let Some(host) = extract_host_from_url(uri_str) {
-                            let exempt = is_local_or_private_host(host)
-                                || tab.tracker.borrow().is_http_exempt(tab.tab_id, host)
-                                || tab.tracker.borrow().is_pending_upgrade(tab.tab_id, host);
-                            if !exempt {
-                                decision.ignore();
-                                tab.tracker.borrow_mut().mark_upgraded(tab.tab_id, host);
-                                let upgraded = format!("https://{rest}");
-                                if decision_type == webkit6::PolicyDecisionType::NewWindowAction {
-                                    (tab.callbacks.on_open_new_tab)(&upgraded);
-                                } else {
-                                    wv.load_uri(&upgraded);
-                                }
-                                return true;
-                            }
-                        }
+                if uri_str.starts_with("http://") {
+                    if decision_type == webkit6::PolicyDecisionType::NewWindowAction {
+                        // Do not mark the source tab as pending an upgrade for a target opened in a new tab;
+                        // BrowserTab::load_uri on the new tab registers its own tab_id cleanly.
+                        decision.ignore();
+                        (tab.callbacks.on_open_new_tab)(uri_str);
+                        return true;
+                    }
+                    if let Some(upgraded) = tab.upgrade_http_if_needed(uri_str) {
+                        decision.ignore();
+                        wv.load_uri(&upgraded);
+                        return true;
                     }
                 }
 
@@ -267,9 +261,7 @@ impl BrowserTab {
             if event == webkit6::LoadEvent::Finished {
                 let uri = wv.uri().map(|s| s.to_string()).unwrap_or_default();
                 if uri.starts_with("https://") {
-                    if let Some(host) = extract_host_from_url(&uri) {
-                        tab.tracker.borrow_mut().clear_pending(tab.tab_id, host);
-                    }
+                    tab.tracker.borrow_mut().clear_pending_tab(tab.tab_id);
                 }
                 if uri.starts_with("http://") || uri.starts_with("https://") {
                     let sess = tab.session.borrow();
@@ -296,7 +288,7 @@ impl BrowserTab {
                 if let Some(rest) = failing_uri.strip_prefix("https://") {
                     if let Some(host) = extract_host_from_url(failing_uri) {
                         if tab.tracker.borrow().is_pending_upgrade(tab.tab_id, host) {
-                            tab.tracker.borrow_mut().clear_pending(tab.tab_id, host);
+                            tab.tracker.borrow_mut().clear_pending_tab(tab.tab_id);
                             let http_target = format!("http://{rest}");
                             let html = render_warning_page(
                                 WarningPageKind::HttpOnlyFallback,
@@ -309,6 +301,7 @@ impl BrowserTab {
                         }
                     }
                 }
+                tab.tracker.borrow_mut().clear_pending_tab(tab.tab_id);
                 false
             });
 
@@ -319,6 +312,7 @@ impl BrowserTab {
                 let Some(tab) = weak_tab.upgrade() else {
                     return false;
                 };
+                tab.tracker.borrow_mut().clear_pending_tab(tab.tab_id);
                 if let Some(host) = extract_host_from_url(failing_uri) {
                     tab.session
                         .borrow()
@@ -390,9 +384,28 @@ impl BrowserTab {
         &self.webview
     }
 
+    fn upgrade_http_if_needed(&self, uri: &str) -> Option<String> {
+        let rest = uri.strip_prefix("http://")?;
+        if !self.config.borrow().https_first {
+            return None;
+        }
+        let host = extract_host_from_url(uri)?;
+        if is_local_or_private_host(host) || self.tracker.borrow().is_http_exempt(self.tab_id, host) {
+            return None;
+        }
+        self.tracker.borrow_mut().mark_upgraded(self.tab_id, host);
+        Some(format!("https://{rest}"))
+    }
+
+    pub fn is_pending_https_upgrade(&self, host: &str) -> bool {
+        self.tracker.borrow().is_pending_upgrade(self.tab_id, host)
+    }
+
     pub fn load_uri(&self, uri: &str) {
         if uri.starts_with("banyux://") {
             self.load_internal_page(uri);
+        } else if let Some(upgraded) = self.upgrade_http_if_needed(uri) {
+            self.webview.load_uri(&upgraded);
         } else {
             self.webview.load_uri(uri);
         }

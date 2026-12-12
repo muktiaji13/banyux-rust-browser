@@ -54,6 +54,10 @@ impl HttpsUpgradeTracker {
         self.tls_exceptions.contains_key(&host.to_ascii_lowercase())
     }
 
+    pub fn clear_pending_tab(&mut self, tab_id: u64) {
+        self.pending.retain(|(id, _)| *id != tab_id);
+    }
+
     pub fn clear_tab(&mut self, tab_id: u64) {
         self.pending.retain(|(id, _)| *id != tab_id);
         self.exempt.retain(|(id, _)| *id != tab_id);

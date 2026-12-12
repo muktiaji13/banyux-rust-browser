@@ -38,6 +38,7 @@ pub struct ProfileSession {
     network_session: webkit6::NetworkSession,
     user_content_manager: webkit6::UserContentManager,
     filter_store: Option<webkit6::UserContentFilterStore>,
+    _ephemeral_filter_dir: Option<tempfile::TempDir>,
     active_filter: Rc<RefCell<Option<webkit6::UserContentFilter>>>,
     tab_ucms: Rc<RefCell<Vec<glib::WeakRef<webkit6::UserContentManager>>>>,
     adblock_enabled: Rc<RefCell<bool>>,
@@ -88,7 +89,7 @@ impl ProfileSession {
             false,
             dl_dir,
             network_session,
-            Some(filter_store),
+            (Some(filter_store), None),
             Rc::new(store),
             cfg,
         )
@@ -101,8 +102,16 @@ impl ProfileSession {
         let network_session = webkit6::NetworkSession::new_ephemeral();
         network_session.set_tls_errors_policy(webkit6::TLSErrorsPolicy::Fail);
 
-        // Reuse default cache content-filter store only for read-only compilation when enabled;
-        // fallback cleanly to None if cache dir is unavailable without mutating profile disk state.
+        // Compile content filters inside a private temporary directory removed on Drop
+        // so Private mode keeps Ad & Tracker Shield active with zero persistent disk writes.
+        let ephemeral_dir = tempfile::Builder::new()
+            .prefix("banyux-priv-filters-")
+            .tempdir()
+            .ok();
+        let filter_store = ephemeral_dir
+            .as_ref()
+            .map(|d| webkit6::UserContentFilterStore::new(&d.path().to_string_lossy()));
+
         let dl_dir = cfg
             .download_dir
             .clone()
@@ -112,7 +121,7 @@ impl ProfileSession {
             true,
             dl_dir,
             network_session,
-            None,
+            (filter_store, ephemeral_dir),
             Rc::new(store),
             cfg,
         )
@@ -123,10 +132,11 @@ impl ProfileSession {
         is_private: bool,
         downloads_dir: PathBuf,
         network_session: webkit6::NetworkSession,
-        filter_store: Option<webkit6::UserContentFilterStore>,
+        filter_setup: (Option<webkit6::UserContentFilterStore>, Option<tempfile::TempDir>),
         store: Rc<ProfileStore>,
         cfg: &BrowserConfig,
     ) -> Result<Self, String> {
+        let (filter_store, ephemeral_filter_dir) = filter_setup;
         let user_content_manager = webkit6::UserContentManager::new();
         let active_downloads: Rc<RefCell<Vec<ActiveDownload>>> = Rc::new(RefCell::new(Vec::new()));
         let on_download_notice: DownloadNoticeCallback =
@@ -139,6 +149,7 @@ impl ProfileSession {
             network_session,
             user_content_manager,
             filter_store,
+            _ephemeral_filter_dir: ephemeral_filter_dir,
             active_filter: Rc::new(RefCell::new(None)),
             tab_ucms: Rc::new(RefCell::new(Vec::new())),
             adblock_enabled: Rc::new(RefCell::new(cfg.adblock_enabled)),
@@ -377,6 +388,10 @@ impl ProfileSession {
         ucms.retain(|w| w.upgrade().is_some());
         ucms.push(ucm.downgrade());
         ucm
+    }
+
+    pub fn has_active_adblock_filter(&self) -> bool {
+        *self.adblock_enabled.borrow() && self.active_filter.borrow().is_some()
     }
 
     /// Enables or disables built-in WebKit ad/tracker content filtering asynchronously.

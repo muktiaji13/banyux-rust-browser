@@ -16,7 +16,7 @@ use rustbrowser_core::config::{
     sanitize_profile_name, AppPaths, BrowserConfig, SearchEngineKind, ThemePreference,
 };
 use rustbrowser_core::omnibox::{resolve_omnibox_input, OmniboxResolution};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
@@ -72,6 +72,7 @@ pub struct BrowserWindow {
     find_revealer: gtk4::Revealer,
     find_entry: gtk4::SearchEntry,
     status_toast: gtk4::Label,
+    toast_gen: Rc<Cell<u64>>,
     hamburger: HamburgerMenu,
 }
 
@@ -442,6 +443,7 @@ impl BrowserWindow {
             find_revealer,
             find_entry,
             status_toast,
+            toast_gen: Rc::new(Cell::new(0)),
             hamburger,
         });
 
@@ -1091,11 +1093,13 @@ impl BrowserWindow {
 
     pub fn submit_omnibox(self: &Rc<Self>, raw: &str) {
         let cfg = self.config.borrow().clone();
+        // Keep https_first=false here so BrowserTab::load_uri executes HTTPS-First tracking
+        // and honors per-tab HTTP fallback exemptions consistently for omnibox navigations.
         match resolve_omnibox_input(
             raw,
             cfg.default_search_engine,
             cfg.custom_search_template.as_deref(),
-            cfg.https_first,
+            false,
         ) {
             OmniboxResolution::Navigate(url) | OmniboxResolution::Internal(url) => {
                 self.navigate_active_or_open(&url);
@@ -1243,12 +1247,17 @@ impl BrowserWindow {
     }
 
     fn show_toast(&self, msg: &str) {
+        let gen = self.toast_gen.get().wrapping_add(1);
+        self.toast_gen.set(gen);
         self.status_toast.set_text(msg);
         self.status_toast.set_visible(true);
         let weak_lbl = self.status_toast.downgrade();
+        let toast_gen = self.toast_gen.clone();
         glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
-            if let Some(lbl) = weak_lbl.upgrade() {
-                lbl.set_visible(false);
+            if toast_gen.get() == gen {
+                if let Some(lbl) = weak_lbl.upgrade() {
+                    lbl.set_visible(false);
+                }
             }
         });
     }

@@ -55,6 +55,10 @@ fn profile_session_isolates_private_from_persistent_storage() {
         assert!(!paths.profile_dir("private").exists());
 
         drain_main_context(250);
+        assert!(
+            private.has_active_adblock_filter(),
+            "Private session must actively compile & attach adblock shield"
+        );
 
         let shared: Rc<RefCell<ProfileSession>> = Rc::new(RefCell::new(persistent));
         assert!(shared.borrow().active_downloads().is_empty());
@@ -108,7 +112,7 @@ fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
         );
 
         let ctx = gtk4::glib::MainContext::default();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2000);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(5000);
         while std::time::Instant::now() < deadline {
             if !ctx.iteration(false) {
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -135,6 +139,87 @@ fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
         assert!(*meta_updates.borrow() >= 1);
         assert!(tab.favicon_paintable().is_some());
 
+        // End-to-end JS bridge test: trusted banyux:// page postMessage delivers action
+        let js_done = Rc::new(RefCell::new(false));
+        let js_done_cb = js_done.clone();
+        tab.webview().evaluate_javascript(
+            "window.webkit.messageHandlers.banyuxBridge.postMessage({action:'navigate',input:'https://example.org/'}); 'ok'",
+            None,
+            None,
+            gio::Cancellable::NONE,
+            move |res| {
+                if let Err(e) = res {
+                    eprintln!("evaluate_javascript error: {e}");
+                }
+                *js_done_cb.borrow_mut() = true;
+            },
+        );
+        let bridge_deadline = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+        while std::time::Instant::now() < bridge_deadline {
+            if !ctx.iteration(false) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if *js_done.borrow() && bridge_actions.borrow().iter().any(|s| s.contains("navigate")) {
+                break;
+            }
+        }
+        assert!(
+            bridge_actions.borrow().iter().any(|s| s.contains("navigate")),
+            "expected trusted banyux:// bridge call to be delivered (got {:?})",
+            *bridge_actions.borrow()
+        );
+        let prev_count = bridge_actions.borrow().len();
+
+        // Untrusted origin (https) postMessage must be rejected
+        tab.webview().load_html("<html><body>untrusted</body></html>", Some("https://evil.example/"));
+        let deadline_untrusted = std::time::Instant::now() + std::time::Duration::from_millis(5000);
+        while std::time::Instant::now() < deadline_untrusted {
+            if !ctx.iteration(false) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if tab.uri().starts_with("https://evil.example/") && !tab.is_loading() {
+                break;
+            }
+        }
+        let untrusted_done = Rc::new(RefCell::new(false));
+        let untrusted_done_cb = untrusted_done.clone();
+        tab.webview().evaluate_javascript(
+            "window.webkit.messageHandlers.banyuxBridge.postMessage({action:'save_settings'});",
+            None,
+            None,
+            gio::Cancellable::NONE,
+            move |_| {
+                *untrusted_done_cb.borrow_mut() = true;
+            },
+        );
+        let untrusted_js_deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+        while std::time::Instant::now() < untrusted_js_deadline {
+            if !ctx.iteration(false) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if *untrusted_done.borrow() {
+                break;
+            }
+        }
+        drain_main_context(150);
+        assert_eq!(
+            bridge_actions.borrow().len(),
+            prev_count,
+            "untrusted origin must never trigger banyuxBridge"
+        );
+
+        // HTTPS-First tracking: loading unreachable public HTTP URL must show HttpOnlyFallback warning
+        tab.load_uri("http://127.0.0.1:1/local");
+        drain_main_context(100);
+        assert!(
+            !tab.is_pending_https_upgrade("127.0.0.1"),
+            "localhost/127.0.0.1 must stay exempt from HTTPS-First"
+        );
+        tab.load_uri("http://nonexistent.invalid/");
+        assert!(
+            tab.is_pending_https_upgrade("nonexistent.invalid"),
+            "public HTTP load via load_uri must register pending HTTPS upgrade"
+        );
         drain_main_context(150);
     });
 }

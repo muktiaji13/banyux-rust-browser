@@ -20,6 +20,21 @@ pub fn is_executable_filename(name: &str) -> bool {
     EXECUTABLE_EXTENSIONS.contains(&lower.as_str())
 }
 
+fn truncate_utf8_bytes(input: &str, max_bytes: usize) -> &str {
+    if input.len() <= max_bytes {
+        return input;
+    }
+    let mut end = 0;
+    for (idx, ch) in input.char_indices() {
+        let next = idx + ch.len_utf8();
+        if next > max_bytes {
+            break;
+        }
+        end = next;
+    }
+    &input[..end]
+}
+
 /// Sanitizes an untrusted server/URL filename down to a safe single-segment basename.
 pub fn sanitize_download_filename(suggested_name: &str) -> String {
     let normalized = suggested_name.replace('\\', "/");
@@ -45,11 +60,18 @@ pub fn sanitize_download_filename(suggested_name: &str) -> String {
     if let Some((stem, ext)) = trimmed.rsplit_once('.') {
         if ext.len() <= 16 {
             let max_stem = 180usize.saturating_sub(ext.len() + 1);
-            let short_stem: String = stem.chars().take(max_stem).collect();
-            return format!("{short_stem}.{ext}");
+            let short_stem = truncate_utf8_bytes(stem, max_stem);
+            if !short_stem.is_empty() {
+                return format!("{short_stem}.{ext}");
+            }
         }
     }
-    trimmed.chars().take(180).collect()
+    let fallback = truncate_utf8_bytes(trimmed, 180);
+    if fallback.is_empty() {
+        "download.bin".to_string()
+    } else {
+        fallback.to_string()
+    }
 }
 
 fn verify_real_directory_no_symlink(dir: &Path) -> Result<(), String> {

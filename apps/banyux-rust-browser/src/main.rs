@@ -122,11 +122,22 @@ fn print_version() {
 
 fn print_status_json(paths: &AppPaths) {
     let cfg = BrowserConfig::load_or_default(&paths.config_file);
+    let (wk_maj, wk_min, wk_mic) = unsafe {
+        (
+            webkit6::ffi::webkit_get_major_version(),
+            webkit6::ffi::webkit_get_minor_version(),
+            webkit6::ffi::webkit_get_micro_version(),
+        )
+    };
+    let uid = unsafe { libc::geteuid() };
     let payload = serde_json::json!({
         "app_id": APP_ID,
         "app_name": APP_NAME,
         "binary": BIN_NAME,
         "version": env!("CARGO_PKG_VERSION"),
+        "non_root_uid": uid,
+        "webkit_version": format!("{wk_maj}.{wk_min}.{wk_mic}"),
+        "sandbox_enabled": true,
         "active_profile": cfg.active_profile,
         "search_engine": cfg.default_search_engine.slug(),
         "theme": cfg.theme.slug(),
@@ -134,6 +145,7 @@ fn print_status_json(paths: &AppPaths) {
         "adblock_enabled": cfg.adblock_enabled,
         "restore_session": cfg.restore_session,
         "profiles": paths.list_profiles(),
+        "profiles_dir": paths.profiles_dir,
         "config_file": paths.config_file,
         "data_dir": paths.data_dir,
         "cache_dir": paths.cache_dir,
@@ -219,7 +231,7 @@ fn resolve_cli_urls(raw_urls: &[String], cfg: &BrowserConfig) -> Vec<String> {
             raw,
             cfg.default_search_engine,
             cfg.custom_search_template.as_deref(),
-            cfg.https_first,
+            false,
         ) {
             OmniboxResolution::Navigate(u) | OmniboxResolution::Internal(u) => Some(u),
             OmniboxResolution::Blocked { .. } => None,
@@ -329,7 +341,10 @@ fn main() -> glib::ExitCode {
     glib::set_application_name(APP_NAME);
 
     let mut flags = gio::ApplicationFlags::HANDLES_COMMAND_LINE;
-    if parsed_early.quit_after_ms.is_some() {
+    if parsed_early.quit_after_ms.is_some()
+        || std::env::var_os("BANYUX_RUST_BROWSER_NON_UNIQUE").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+    {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
 

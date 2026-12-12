@@ -261,6 +261,16 @@ fn download_safety_blocks_symlinks_traversal_and_flags_executables() {
         assert!(is_exec, "{exe_name} must be flagged executable");
     }
 
+    // Long multi-byte UTF-8 filenames stay <= 180 bytes (under Linux NAME_MAX 255)
+    let long_utf8 = format!("{}.tar.gz", "🦀".repeat(70));
+    let (p_utf8, _) = resolve_safe_download_path(&dl_dir, &long_utf8).expect("utf8 truncated");
+    let fname_bytes = p_utf8
+        .file_name()
+        .and_then(|s| s.to_str())
+        .expect("utf8 filename")
+        .len();
+    assert!(fname_bytes <= 180, "expected <= 180 bytes, got {fname_bytes}");
+
     // Empty / dot names become safe fallback filename
     let (p_empty, _) = resolve_safe_download_path(&dl_dir, "..").expect("fallback");
     assert_eq!(p_empty.parent(), Some(dl_dir.as_path()));
@@ -371,7 +381,7 @@ fn check_dir_for_emdash(dir: &std::path::Path) {
             }
             check_dir_for_emdash(&p);
         } else if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
-            if matches!(ext, "rs" | "sh" | "desktop" | "toml" | "svg") {
+            if matches!(ext, "rs" | "sh" | "desktop" | "toml" | "svg" | "md") {
                 let text = fs::read_to_string(&p).expect("read utf8 source");
                 assert!(
                     !text.contains('\u{2014}'),
@@ -395,6 +405,15 @@ fn packaging_assets_and_zero_emdash_hygiene_check() {
     check_dir_for_emdash(&repo_root.join("apps"));
     check_dir_for_emdash(&repo_root.join("resources"));
     check_dir_for_emdash(&repo_root.join("scripts"));
+    check_dir_for_emdash(&repo_root.join("docs"));
+
+    for root_file in ["README.md", "LICENSE"] {
+        let txt = fs::read_to_string(repo_root.join(root_file)).expect("read root file");
+        assert!(
+            !txt.contains('\u{2014}'),
+            "Forbidden em-dash found in {root_file}"
+        );
+    }
 
     let desktop = fs::read_to_string(
         repo_root.join("resources/desktop/org.banyux.RustBrowser.desktop"),

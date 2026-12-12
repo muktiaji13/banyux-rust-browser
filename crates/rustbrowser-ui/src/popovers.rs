@@ -320,12 +320,15 @@ pub fn populate_downloads_popover(
                 let dest = item.dest_path.clone();
                 let is_exec = item.is_executable;
                 let fname = item.filename.clone();
-                let win_c = parent_win.clone();
+                let win_weak = parent_win.downgrade();
                 let pop_weak = popover.downgrade();
                 open_btn.connect_clicked(move |_| {
                     if let Some(p) = pop_weak.upgrade() {
                         p.popdown();
                     }
+                    let Some(win_c) = win_weak.upgrade() else {
+                        return;
+                    };
                     if is_exec {
                         let dest_c = dest.clone();
                         let win_dialog = win_c.clone();
@@ -358,13 +361,15 @@ pub fn populate_downloads_popover(
     root.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
     let (folder_btn, _) = build_icon_row("folder-open-symbolic", "Open Downloads Folder", None);
-    let win_folder = parent_win.clone();
+    let win_folder_weak = parent_win.downgrade();
     let pop_weak = popover.downgrade();
     folder_btn.connect_clicked(move |_| {
         if let Some(p) = pop_weak.upgrade() {
             p.popdown();
         }
-        launch_local_path(&win_folder, &dl_dir);
+        if let Some(win_folder) = win_folder_weak.upgrade() {
+            launch_local_path(&win_folder, &dl_dir);
+        }
     });
     root.append(&folder_btn);
 
