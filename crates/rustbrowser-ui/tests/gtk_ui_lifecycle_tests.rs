@@ -108,18 +108,22 @@ fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
         );
 
         let ctx = gtk4::glib::MainContext::default();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2000);
         while std::time::Instant::now() < deadline {
             if !ctx.iteration(false) {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            if tab.title() == "New Tab" && tab.uri() == "banyux://newtab/" {
+            if tab.title() == "New Tab"
+                && tab.uri() == "banyux://newtab/"
+                && !tab.is_loading()
+            {
                 break;
             }
         }
 
         assert_eq!(tab.uri(), "banyux://newtab/");
         assert_eq!(tab.title(), "New Tab");
+        assert!(!tab.is_loading(), "internal page must finish loading without looping");
         assert!(!tab.can_go_back());
         assert!(!tab.is_muted());
         tab.toggle_mute();

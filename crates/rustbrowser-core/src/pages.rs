@@ -75,6 +75,7 @@ fn page_shell(title: &str, active_route: &str, is_private: bool, body: &str, scr
 <title>{safe_title}</title>
 <style>
 :root {{
+  color-scheme: dark;
   --bg: #0b1220;
   --surface: #111c2d;
   --surface-2: #17253b;
@@ -124,8 +125,13 @@ h2 {{ margin: 0 0 12px; font-size: 16px; color: #dbeafe; }}
 .muted {{ color: var(--muted); font-size: 13px; }}
 .search-row {{ display: flex; gap: 10px; margin-top: 14px; }}
 input[type="text"], input[type="search"], select {{
-  width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  width: 100%; background-color: var(--bg); color: var(--text); border: 1px solid var(--border);
   border-radius: 9px; padding: 10px 14px; font-size: 14px; outline: none;
+  appearance: none; -webkit-appearance: none;
+}}
+select option {{
+  background-color: var(--surface);
+  color: var(--text);
 }}
 input:focus, select:focus {{ border-color: var(--accent-2); }}
 .btn {{

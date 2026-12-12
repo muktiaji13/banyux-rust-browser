@@ -13,7 +13,7 @@ use rustbrowser_core::omnibox::{
 use rustbrowser_core::pages::{
     render_internal_page, render_warning_page, InternalPageData, WarningPageKind,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use webkit6::prelude::*;
 
@@ -48,6 +48,7 @@ pub struct BrowserTab {
     tracker: Rc<RefCell<HttpsUpgradeTracker>>,
     callbacks: Rc<TabCallbacks>,
     fallback_favicon: Option<gdk::Texture>,
+    loading_internal_html: Cell<bool>,
 }
 
 impl BrowserTab {
@@ -89,6 +90,7 @@ impl BrowserTab {
             tracker,
             callbacks,
             fallback_favicon: banyux_brand_texture_16(),
+            loading_internal_html: Cell::new(false),
         });
 
         tab.bind_bridge();
@@ -187,6 +189,10 @@ impl BrowserTab {
                 let uri_str = uri.as_str();
 
                 if uri_str.starts_with("banyux://") {
+                    if tab.loading_internal_html.replace(false) {
+                        // Allow the in-flight load_html() commit for this internal page.
+                        return false;
+                    }
                     decision.ignore();
                     if decision_type == webkit6::PolicyDecisionType::NewWindowAction {
                         (tab.callbacks.on_open_new_tab)(uri_str);
@@ -297,6 +303,7 @@ impl BrowserTab {
                                 &http_target,
                                 error.message(),
                             );
+                            tab.loading_internal_html.set(true);
                             wv.load_html(&html, Some("banyux://warning/"));
                             return true;
                         }
@@ -322,6 +329,7 @@ impl BrowserTab {
                     failing_uri,
                     &format!("Certificate validation flags: {flags:?}"),
                 );
+                tab.loading_internal_html.set(true);
                 wv.load_html(&html, Some("banyux://warning/"));
                 true
             });
@@ -410,6 +418,7 @@ impl BrowserTab {
         } else {
             "banyux://newtab/".to_string()
         };
+        self.loading_internal_html.set(true);
         self.webview.load_html(&html, Some(&canonical));
     }
 

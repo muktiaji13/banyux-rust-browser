@@ -1,0 +1,19 @@
+[Desktop Entry]
+Version=1.0
+Name=BANYUX Rust Browser (Beta)
+GenericName=Web Browser
+Comment=Lightweight native Rust and WebKitGTK web browser for BANYUX OS and Linux
+Exec=/usr/bin/banyux-rust-browser %U
+TryExec=/usr/bin/banyux-rust-browser
+Icon=org.banyux.RustBrowser
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=org.banyux.RustBrowser
+Actions=new-private-window;
+
+[Desktop Action new-private-window]
+Name=New Private Window
+Exec=/usr/bin/banyux-rust-browser --private

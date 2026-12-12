@@ -89,8 +89,26 @@ window.banyux-browser-window {{
   transition: background-color 120ms ease;
 }}
 
+.banyux-tab button {{
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: {muted_fg};
+  padding: 0 2px;
+}}
+
+.banyux-tab label {{
+  color: {muted_fg};
+}}
+
 .banyux-tab:hover {{
   background-color: {tab_hover};
+  color: {text_fg};
+}}
+
+.banyux-tab:hover button,
+.banyux-tab:hover label {{
   color: {text_fg};
 }}
 
@@ -99,6 +117,27 @@ window.banyux-browser-window {{
   color: {text_fg};
   border-color: {border};
   box-shadow: inset 0 2px 0 0 {accent};
+}}
+
+.banyux-tab.active button,
+.banyux-tab.active label {{
+  color: {text_fg};
+}}
+
+.banyux-header windowcontrols button {{
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: {muted_fg};
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 6px;
+}}
+
+.banyux-header windowcontrols button:hover {{
+  background-color: {tab_hover};
+  color: {text_fg};
 }}
 
 .banyux-tab-title {{
@@ -127,18 +166,24 @@ window.banyux-browser-window {{
   padding: 5px 10px;
 }}
 
-.banyux-tool-btn {{
+.banyux-tool-btn,
+menubutton.banyux-tool-btn > button {{
   min-width: 30px;
   min-height: 30px;
   padding: 4px 7px;
   border-radius: 8px;
   background: transparent;
+  background-image: none;
+  box-shadow: none;
   border: 1px solid transparent;
   color: {text_fg};
 }}
 
-.banyux-tool-btn:hover {{
+.banyux-tool-btn:hover,
+menubutton.banyux-tool-btn > button:hover,
+menubutton.banyux-tool-btn > button:checked {{
   background-color: {tab_hover};
+  color: {text_fg};
 }}
 
 .banyux-tool-btn.active-shield {{

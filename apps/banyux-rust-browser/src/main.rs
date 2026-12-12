@@ -318,6 +318,13 @@ fn main() -> glib::ExitCode {
             std::env::set_var("GSK_RENDERER", "cairo");
         }
     }
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // Software Cairo GSK rendering cannot zero-copy import WebKit DMA-BUF EGL textures
+        // reliably across Mesa/Xvfb/hybrid GPUs; disabling DMA-BUF prevents blank viewports.
+        unsafe {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
     glib::set_prgname(Some(APP_ID));
     glib::set_application_name(APP_NAME);
 

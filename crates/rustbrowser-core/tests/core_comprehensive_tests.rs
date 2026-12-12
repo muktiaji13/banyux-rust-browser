@@ -358,3 +358,71 @@ fn internal_pages_escape_html_and_lock_csp() {
     assert!(tls_warn.contains("Allow for This Session"));
     assert!(!tls_warn.contains("<cert>"));
 }
+
+fn check_dir_for_emdash(dir: &std::path::Path) {
+    let entries = fs::read_dir(dir).expect("read_dir");
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                if name == "target" || name == "dist" || name == ".git" || name == ".superpowers" {
+                    continue;
+                }
+            }
+            check_dir_for_emdash(&p);
+        } else if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
+            if matches!(ext, "rs" | "sh" | "desktop" | "toml" | "svg") {
+                let text = fs::read_to_string(&p).expect("read utf8 source");
+                assert!(
+                    !text.contains('\u{2014}'),
+                    "Forbidden em-dash found in {}",
+                    p.display()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn packaging_assets_and_zero_emdash_hygiene_check() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir")
+        .parent()
+        .expect("repo root");
+
+    check_dir_for_emdash(&repo_root.join("crates"));
+    check_dir_for_emdash(&repo_root.join("apps"));
+    check_dir_for_emdash(&repo_root.join("resources"));
+    check_dir_for_emdash(&repo_root.join("scripts"));
+
+    let desktop = fs::read_to_string(
+        repo_root.join("resources/desktop/org.banyux.RustBrowser.desktop"),
+    )
+    .expect("desktop file");
+    assert!(desktop.contains("Name=BANYUX Rust Browser (Beta)"));
+    assert!(desktop.contains("Icon=org.banyux.RustBrowser"));
+    assert!(desktop.contains("StartupWMClass=org.banyux.RustBrowser"));
+
+    for script in ["install.sh", "uninstall.sh", "build-deb.sh"] {
+        let p = repo_root.join("scripts").join(script);
+        assert!(p.exists(), "missing script {script}");
+        let mode = fs::metadata(&p).expect("stat").permissions().mode();
+        assert_ne!(mode & 0o111, 0, "script {script} must be executable");
+        if script == "install.sh" {
+            let txt = fs::read_to_string(&p).expect("read install.sh");
+            assert!(!txt.contains("xdg-settings"), "must not hijack default browser");
+            assert!(!txt.contains("update-alternatives"), "must not hijack alternatives");
+        }
+    }
+
+    assert!(repo_root
+        .join("resources/icons/hicolor/scalable/apps/org.banyux.RustBrowser.svg")
+        .exists());
+    for sz in [16, 24, 32, 48, 64, 128, 256, 512] {
+        let icon = repo_root.join(format!(
+            "resources/icons/hicolor/{sz}x{sz}/apps/org.banyux.RustBrowser.png"
+        ));
+        assert!(icon.exists(), "missing PNG icon {sz}x{sz}");
+    }
+}
