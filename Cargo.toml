@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/rustbrowser-core",
+    "crates/rustbrowser-ui",
 ]
 
 [workspace.package]
@@ -20,6 +21,11 @@ serde_json = "1.0"
 toml = "0.8"
 libc = "0.2"
 tempfile = "3"
+gtk4 = { version = "0.11", features = ["v4_10"] }
+gdk4 = "0.11"
+gio = "0.22"
+glib = "0.22"
+webkit6 = { version = "0.6.1", features = ["v2_48"] }
 
 [profile.release]
 lto = "thin"

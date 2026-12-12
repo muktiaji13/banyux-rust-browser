@@ -206,6 +206,10 @@ fn adblock_rules_are_valid_webkit_content_blocker_json() {
             .and_then(|v| v.as_str())
             .expect("url-filter string");
         assert!(!url_filter.is_empty());
+        assert!(
+            !url_filter.contains('|'),
+            "WebKit ContentExtension does not support '|' disjunctions: {url_filter}"
+        );
 
         let action_type = action
             .get("type")
