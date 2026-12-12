@@ -3,6 +3,7 @@
 
 use gtk4::gio;
 use gtk4::glib;
+use gtk4::prelude::*;
 use rustbrowser_core::adblock::content_blocker_rules_json;
 use rustbrowser_core::config::{sanitize_profile_name, AppPaths, BrowserConfig};
 use rustbrowser_core::download_safety::resolve_safe_download_path;
@@ -37,6 +38,10 @@ pub struct ProfileSession {
     network_session: webkit6::NetworkSession,
     user_content_manager: webkit6::UserContentManager,
     filter_store: Option<webkit6::UserContentFilterStore>,
+    active_filter: Rc<RefCell<Option<webkit6::UserContentFilter>>>,
+    tab_ucms: Rc<RefCell<Vec<glib::WeakRef<webkit6::UserContentManager>>>>,
+    adblock_enabled: Rc<RefCell<bool>>,
+    filter_cancellable: RefCell<Option<gio::Cancellable>>,
     store: Rc<ProfileStore>,
     active_downloads: Rc<RefCell<Vec<ActiveDownload>>>,
     pending_tls_certs: Rc<RefCell<HashMap<String, gio::TlsCertificate>>>,
@@ -134,6 +139,10 @@ impl ProfileSession {
             network_session,
             user_content_manager,
             filter_store,
+            active_filter: Rc::new(RefCell::new(None)),
+            tab_ucms: Rc::new(RefCell::new(Vec::new())),
+            adblock_enabled: Rc::new(RefCell::new(cfg.adblock_enabled)),
+            filter_cancellable: RefCell::new(None),
             store,
             active_downloads,
             pending_tls_certs: Rc::new(RefCell::new(HashMap::new())),
@@ -355,26 +364,90 @@ impl ProfileSession {
         }
     }
 
+    /// Allocates an isolated per-tab `UserContentManager` preloaded with the active
+    /// content-blocker filter (if enabled) so `banyuxBridge` events stay scoped to each tab.
+    pub fn create_tab_content_manager(&self) -> webkit6::UserContentManager {
+        let ucm = webkit6::UserContentManager::new();
+        if *self.adblock_enabled.borrow() {
+            if let Some(filter) = self.active_filter.borrow().as_ref() {
+                ucm.add_filter(filter);
+            }
+        }
+        let mut ucms = self.tab_ucms.borrow_mut();
+        ucms.retain(|w| w.upgrade().is_some());
+        ucms.push(ucm.downgrade());
+        ucm
+    }
+
     /// Enables or disables built-in WebKit ad/tracker content filtering asynchronously.
     pub fn set_adblock_enabled(&self, enabled: bool) {
+        if let Some(prev) = self.filter_cancellable.borrow_mut().take() {
+            prev.cancel();
+        }
+        *self.adblock_enabled.borrow_mut() = enabled;
         self.user_content_manager.remove_all_filters();
+        {
+            let mut ucms = self.tab_ucms.borrow_mut();
+            ucms.retain(|w| {
+                if let Some(u) = w.upgrade() {
+                    u.remove_all_filters();
+                    true
+                } else {
+                    false
+                }
+            });
+        }
         if !enabled {
+            return;
+        }
+        if let Some(ref existing) = *self.active_filter.borrow() {
+            self.user_content_manager.add_filter(existing);
+            for w in self.tab_ucms.borrow().iter() {
+                if let Some(u) = w.upgrade() {
+                    u.add_filter(existing);
+                }
+            }
             return;
         }
         let Some(ref store) = self.filter_store else {
             return;
         };
+        let cancel = gio::Cancellable::new();
+        *self.filter_cancellable.borrow_mut() = Some(cancel.clone());
         let ucm = self.user_content_manager.clone();
+        let active_filter = self.active_filter.clone();
+        let tab_ucms = self.tab_ucms.clone();
+        let enabled_flag = self.adblock_enabled.clone();
         let rules = glib::Bytes::from_static(content_blocker_rules_json().as_bytes());
         store.save(
             "banyux-shield-v1",
             &rules,
-            gio::Cancellable::NONE,
+            Some(&cancel),
             move |result| {
                 if let Ok(filter) = result {
-                    ucm.add_filter(&filter);
+                    *active_filter.borrow_mut() = Some(filter.clone());
+                    if *enabled_flag.borrow() {
+                        ucm.add_filter(&filter);
+                        let mut ucms = tab_ucms.borrow_mut();
+                        ucms.retain(|w| {
+                            if let Some(u) = w.upgrade() {
+                                u.add_filter(&filter);
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                    }
                 }
             },
         );
+    }
+}
+
+impl Drop for ProfileSession {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.filter_cancellable.borrow_mut().take() {
+            cancel.cancel();
+        }
     }
 }

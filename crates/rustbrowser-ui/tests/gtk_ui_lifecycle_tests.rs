@@ -3,64 +3,130 @@
 
 use rustbrowser_core::config::{AppPaths, BrowserConfig};
 use rustbrowser_ui::profile_session::ProfileSession;
+use rustbrowser_ui::tab::{is_trusted_bridge_uri, BrowserTab, TabCallbacks};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-fn ensure_gtk_for_test() -> bool {
-    if gtk4::is_initialized() {
-        return true;
-    }
-    gtk4::init().is_ok()
-}
-
-#[test]
-fn profile_session_isolates_private_from_persistent_storage() {
-    if !ensure_gtk_for_test() {
-        panic!("GTK4 requires a display (run tests under xvfb-run)");
-    }
-
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let paths = AppPaths::from_test_root(tmp.path());
-    let cfg = BrowserConfig::default();
-
-    let persistent = ProfileSession::open_persistent(&paths, "work", &cfg).expect("persistent");
-    assert_eq!(persistent.profile_name(), "work");
-    assert!(!persistent.is_private());
-    assert!(!persistent.network_session().is_ephemeral());
-    assert!(persistent.network_session().cookie_manager().is_some());
-
-    // Record visit & bookmark in persistent work profile
-    persistent
-        .store()
-        .add_bookmark("https://rust-lang.org/", "Rust")
-        .expect("bookmark");
-    persistent
-        .store()
-        .record_visit("https://rust-lang.org/", "Rust")
-        .expect("visit");
-    assert_eq!(persistent.store().list_bookmarks().expect("bms").len(), 1);
-
-    // Private session must be ephemeral and completely isolated from persistent store
-    let private = ProfileSession::open_private(&paths, &cfg).expect("private");
-    assert!(private.is_private());
-    assert!(private.network_session().is_ephemeral());
-    assert!(private.store().list_bookmarks().expect("priv bms").is_empty());
-    assert!(private.store().list_history(10).expect("priv hist").is_empty());
-
-    // Ensure profile directory exists on disk for persistent work, NOT for private
-    assert!(paths.profile_dir("work").exists());
-    assert!(!paths.profile_dir("private").exists());
-
-    // Drain pending glib MainContext events so async UserContentFilterStore::save completes cleanly
+fn drain_main_context(ms: u64) {
     let ctx = gtk4::glib::MainContext::default();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms);
     while std::time::Instant::now() < deadline {
         if !ctx.iteration(false) {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
+}
 
-    // Verify RefCell/Rc ergonomic helpers compile and reflect downloads list
-    let shared: Rc<RefCell<ProfileSession>> = Rc::new(RefCell::new(persistent));
-    assert!(shared.borrow().active_downloads().is_empty());
+#[test]
+fn profile_session_isolates_private_from_persistent_storage() {
+    gtk4::test_synced(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let paths = AppPaths::from_test_root(tmp.path());
+        let cfg = BrowserConfig::default();
+
+        let persistent =
+            ProfileSession::open_persistent(&paths, "work", &cfg).expect("persistent");
+        assert_eq!(persistent.profile_name(), "work");
+        assert!(!persistent.is_private());
+        assert!(!persistent.network_session().is_ephemeral());
+        assert!(persistent.network_session().cookie_manager().is_some());
+
+        persistent
+            .store()
+            .add_bookmark("https://rust-lang.org/", "Rust")
+            .expect("bookmark");
+        persistent
+            .store()
+            .record_visit("https://rust-lang.org/", "Rust")
+            .expect("visit");
+        assert_eq!(persistent.store().list_bookmarks().expect("bms").len(), 1);
+
+        let private = ProfileSession::open_private(&paths, &cfg).expect("private");
+        assert!(private.is_private());
+        assert!(private.network_session().is_ephemeral());
+        assert!(private.store().list_bookmarks().expect("priv bms").is_empty());
+        assert!(private.store().list_history(10).expect("priv hist").is_empty());
+
+        assert!(paths.profile_dir("work").exists());
+        assert!(!paths.profile_dir("private").exists());
+
+        drain_main_context(250);
+
+        let shared: Rc<RefCell<ProfileSession>> = Rc::new(RefCell::new(persistent));
+        assert!(shared.borrow().active_downloads().is_empty());
+    });
+}
+
+#[test]
+fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
+    assert!(is_trusted_bridge_uri(Some("banyux://newtab/")));
+    assert!(is_trusted_bridge_uri(Some("banyux://settings/")));
+    assert!(!is_trusted_bridge_uri(Some("https://evil.example/")));
+    assert!(!is_trusted_bridge_uri(Some("http://localhost:8080/")));
+    assert!(!is_trusted_bridge_uri(Some("about:blank")));
+    assert!(!is_trusted_bridge_uri(None));
+
+    gtk4::test_synced(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let paths = AppPaths::from_test_root(tmp.path());
+        let cfg = BrowserConfig::default();
+        let session = Rc::new(RefCell::new(
+            ProfileSession::open_persistent(&paths, "default", &cfg).expect("session"),
+        ));
+        let config_rc = Rc::new(RefCell::new(cfg.clone()));
+
+        let meta_updates = Rc::new(RefCell::new(0usize));
+        let meta_updates_clone = meta_updates.clone();
+        let opened_tabs = Rc::new(RefCell::new(Vec::<String>::new()));
+        let opened_clone = opened_tabs.clone();
+        let bridge_actions = Rc::new(RefCell::new(Vec::<String>::new()));
+        let bridge_clone = bridge_actions.clone();
+
+        let tab = BrowserTab::new(
+            1,
+            &session,
+            &config_rc,
+            &paths,
+            "banyux://newtab/",
+            TabCallbacks {
+                on_meta_changed: Box::new(move |_| {
+                    *meta_updates_clone.borrow_mut() += 1;
+                }),
+                on_open_new_tab: Box::new(move |url| {
+                    opened_clone.borrow_mut().push(url.to_string());
+                    None
+                }),
+                on_internal_action: Box::new(move |_tab_id, payload| {
+                    bridge_clone.borrow_mut().push(payload.to_string());
+                }),
+                on_permission_prompt: Box::new(|_, _| false),
+            },
+        );
+
+        let ctx = gtk4::glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
+        while std::time::Instant::now() < deadline {
+            if !ctx.iteration(false) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if tab.title() == "New Tab" && tab.uri() == "banyux://newtab/" {
+                break;
+            }
+        }
+
+        assert_eq!(tab.uri(), "banyux://newtab/");
+        assert_eq!(tab.title(), "New Tab");
+        assert!(!tab.can_go_back());
+        assert!(!tab.is_muted());
+        tab.toggle_mute();
+        assert!(tab.is_muted());
+        tab.zoom_in();
+        assert!(tab.zoom_level() > 1.0);
+        tab.zoom_reset();
+        assert!((tab.zoom_level() - 1.0).abs() < 0.01);
+        assert!(*meta_updates.borrow() >= 1);
+        assert!(tab.favicon_paintable().is_some());
+
+        drain_main_context(150);
+    });
 }

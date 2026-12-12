@@ -3,4 +3,5 @@
 
 pub mod icons;
 pub mod profile_session;
+pub mod tab;
 pub mod theme;
