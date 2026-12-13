@@ -81,8 +81,16 @@ fn profile_session_isolates_private_from_persistent_storage() {
     let private = ProfileSession::open_private(&paths, &cfg).expect("private");
     assert!(private.is_private());
     assert!(private.network_session().is_ephemeral());
-    assert!(private.store().list_bookmarks().expect("priv bms").is_empty());
-    assert!(private.store().list_history(10).expect("priv hist").is_empty());
+    assert!(private
+        .store()
+        .list_bookmarks()
+        .expect("priv bms")
+        .is_empty());
+    assert!(private
+        .store()
+        .list_history(10)
+        .expect("priv hist")
+        .is_empty());
 
     assert!(paths.profile_dir("work").exists());
     assert!(!paths.profile_dir("private").exists());
@@ -100,6 +108,8 @@ fn profile_session_isolates_private_from_persistent_storage() {
 fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
     assert!(is_trusted_bridge_uri(Some("banyux://newtab/")));
     assert!(is_trusted_bridge_uri(Some("banyux://settings/")));
+    assert!(is_trusted_bridge_uri(Some("banyux://warning/")));
+    assert!(!is_trusted_bridge_uri(Some("banyux://evil-unknown/")));
     assert!(!is_trusted_bridge_uri(Some("https://evil.example/")));
     assert!(!is_trusted_bridge_uri(Some("http://localhost:8080/")));
     assert!(!is_trusted_bridge_uri(Some("about:blank")));
@@ -147,23 +157,26 @@ fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
         if !ctx.iteration(false) {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        if tab.title() == "New Tab"
-            && tab.uri() == "banyux://newtab/"
-            && !tab.is_loading()
-        {
+        if tab.title() == "New Tab" && tab.uri() == "banyux://newtab/" && !tab.is_loading() {
             break;
         }
     }
 
     assert_eq!(tab.uri(), "banyux://newtab/");
     assert_eq!(tab.title(), "New Tab");
-    assert!(!tab.is_loading(), "internal page must finish loading without looping");
+    assert!(
+        !tab.is_loading(),
+        "internal page must finish loading without looping"
+    );
 
     // Dark mode enforcement: GTK color-scheme + WebView dark slate backing color
     apply_browser_theme(ThemePreference::Dark);
     assert!(resolved_is_dark(ThemePreference::Dark));
     let gtk_settings = gtk4::Settings::default().expect("gtk settings");
-    if gtk_settings.find_property("gtk-interface-color-scheme").is_some() {
+    if gtk_settings
+        .find_property("gtk-interface-color-scheme")
+        .is_some()
+    {
         let val = gtk_settings.property_value("gtk-interface-color-scheme");
         assert_ne!(format!("{val:?}"), "unsupported");
     } else {
@@ -209,20 +222,30 @@ fn browser_tab_loads_newtab_favicon_and_rejects_untrusted_bridge() {
         if !ctx.iteration(false) {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        if *js_done.borrow() && bridge_actions.borrow().iter().any(|s| s.contains("navigate")) {
+        if *js_done.borrow()
+            && bridge_actions
+                .borrow()
+                .iter()
+                .any(|s| s.contains("navigate"))
+        {
             break;
         }
     }
     assert!(
-        bridge_actions.borrow().iter().any(|s| s.contains("navigate")),
+        bridge_actions
+            .borrow()
+            .iter()
+            .any(|s| s.contains("navigate")),
         "expected trusted banyux:// bridge call to be delivered (got {:?})",
         *bridge_actions.borrow()
     );
     let prev_count = bridge_actions.borrow().len();
 
     // Untrusted origin (https) postMessage must be rejected
-    tab.webview()
-        .load_html("<html><body>untrusted</body></html>", Some("https://evil.example/"));
+    tab.webview().load_html(
+        "<html><body>untrusted</body></html>",
+        Some("https://evil.example/"),
+    );
     let deadline_untrusted = std::time::Instant::now() + std::time::Duration::from_millis(5000);
     while std::time::Instant::now() < deadline_untrusted {
         if !ctx.iteration(false) {
@@ -319,7 +342,10 @@ fn browser_window_manages_live_tabs_omnibox_icons_and_shutdown() {
     let webview_ptr_0 = bw.tab_widget_id(0).expect("tab 0 widget");
     bw.switch_tab(0);
     assert_eq!(bw.active_tab_index(), 0);
-    assert_eq!(bw.tab_widget_id(0).expect("tab 0 kept alive"), webview_ptr_0);
+    assert_eq!(
+        bw.tab_widget_id(0).expect("tab 0 kept alive"),
+        webview_ptr_0
+    );
 
     bw.submit_omnibox("banyux://history/");
     drain_main_context(300);

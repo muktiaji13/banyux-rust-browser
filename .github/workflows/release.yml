@@ -2,8 +2,11 @@ name: Release BANYUX Rust Browser
 
 on:
   push:
+    branches:
+      - "main"
     tags:
       - "v*"
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -34,11 +37,17 @@ jobs:
         env:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
+          NO_AT_BRIDGE: "1"
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          # Ubuntu 24.04 GitHub runners enable AppArmor bwrap-userns-restrict, blocking
+          # WebKitGTK's bubblewrap network namespace setup inside headless containers.
+          # Shipped binaries and .deb packages keep WebKit sandboxing enabled.
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
           GTK_A11Y: none
         run: |
+          cargo fmt --all -- --check
           cargo clippy --workspace --all-targets -- -D warnings
-          xvfb-run -a -s "-screen 0 1366x800x24" cargo test --workspace -- --test-threads=1
+          dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 1366x800x24" cargo test --workspace -- --test-threads=1
 
       - name: Build & verify .deb, .tar.gz, and SHA256SUMS
         run: |

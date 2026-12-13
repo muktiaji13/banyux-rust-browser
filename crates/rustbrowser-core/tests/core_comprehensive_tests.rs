@@ -34,7 +34,8 @@ fn config_atomic_roundtrip_and_corrupt_recovery() {
     cfg.theme = ThemePreference::Light;
     cfg.default_search_engine = SearchEngineKind::DuckDuckGo;
     cfg.adblock_enabled = false;
-    cfg.save_atomic(&paths.config_file).expect("save atomic config");
+    cfg.save_atomic(&paths.config_file)
+        .expect("save atomic config");
 
     let mode = fs::metadata(&paths.config_file)
         .expect("stat config")
@@ -96,7 +97,11 @@ fn storage_bookmarks_history_downloads_and_session_isolation() {
 
     // Downloads & session tabs roundtrip
     let dl_id = store_a
-        .record_download("https://example.com/app.deb", "/home/test/app.deb", "app.deb")
+        .record_download(
+            "https://example.com/app.deb",
+            "/home/test/app.deb",
+            "app.deb",
+        )
         .expect("record download");
     store_a
         .update_download_state(dl_id, "completed", 1024, 1024, None)
@@ -106,7 +111,13 @@ fn storage_bookmarks_history_downloads_and_session_isolation() {
     assert_eq!(dls[0].status, "completed");
 
     store_a
-        .save_session_tabs(&["https://example.com/".to_string(), "banyux://newtab/".to_string()], 1)
+        .save_session_tabs(
+            &[
+                "https://example.com/".to_string(),
+                "banyux://newtab/".to_string(),
+            ],
+            1,
+        )
         .expect("save session");
     let (tabs, active) = store_a.load_session_tabs().expect("load session");
     assert_eq!(tabs, vec!["https://example.com/", "banyux://newtab/"]);
@@ -120,7 +131,12 @@ fn omnibox_classifies_urls_searches_local_exemptions_and_blocks_unsafe_schemes()
         OmniboxResolution::Navigate("https://youtube.com/".to_string())
     );
     assert_eq!(
-        resolve_omnibox_input("http://127.0.0.1:8080/api", SearchEngineKind::Google, None, true),
+        resolve_omnibox_input(
+            "http://127.0.0.1:8080/api",
+            SearchEngineKind::Google,
+            None,
+            true
+        ),
         OmniboxResolution::Navigate("http://127.0.0.1:8080/api".to_string())
     );
     assert_eq!(
@@ -128,7 +144,12 @@ fn omnibox_classifies_urls_searches_local_exemptions_and_blocks_unsafe_schemes()
         OmniboxResolution::Navigate("http://localhost:3000/".to_string())
     );
     assert_eq!(
-        resolve_omnibox_input("http://router.local/status", SearchEngineKind::Google, None, true),
+        resolve_omnibox_input(
+            "http://router.local/status",
+            SearchEngineKind::Google,
+            None,
+            true
+        ),
         OmniboxResolution::Navigate("http://router.local/status".to_string())
     );
     assert_eq!(
@@ -199,8 +220,14 @@ fn adblock_rules_are_valid_webkit_content_blocker_json() {
     let mut has_hide = false;
     for rule in rules {
         let obj = rule.as_object().expect("rule object");
-        let trigger = obj.get("trigger").and_then(|v| v.as_object()).expect("trigger");
-        let action = obj.get("action").and_then(|v| v.as_object()).expect("action");
+        let trigger = obj
+            .get("trigger")
+            .and_then(|v| v.as_object())
+            .expect("trigger");
+        let action = obj
+            .get("action")
+            .and_then(|v| v.as_object())
+            .expect("action");
         let url_filter = trigger
             .get("url-filter")
             .and_then(|v| v.as_str())
@@ -243,7 +270,8 @@ fn download_safety_blocks_symlinks_traversal_and_flags_executables() {
     assert!(!exec1);
 
     // Windows slashes and control chars also stripped
-    let (p2, exec2) = resolve_safe_download_path(&dl_dir, "evil\\..\\report.pdf").expect("sanitized");
+    let (p2, exec2) =
+        resolve_safe_download_path(&dl_dir, "evil\\..\\report.pdf").expect("sanitized");
     assert_eq!(p2, dl_dir.join("report.pdf"));
     assert!(!exec2);
 
@@ -256,7 +284,15 @@ fn download_safety_blocks_symlinks_traversal_and_flags_executables() {
     assert_eq!(p2_dup2, dl_dir.join("report (2).pdf"));
 
     // Executable detection
-    for exe_name in ["setup.sh", "Banyux.AppImage", "pkg.deb", "inst.run", "tool.bin", "run.exe", "a.py"] {
+    for exe_name in [
+        "setup.sh",
+        "Banyux.AppImage",
+        "pkg.deb",
+        "inst.run",
+        "tool.bin",
+        "run.exe",
+        "a.py",
+    ] {
         let (_, is_exec) = resolve_safe_download_path(&dl_dir, exe_name).expect("exe path");
         assert!(is_exec, "{exe_name} must be flagged executable");
     }
@@ -269,7 +305,10 @@ fn download_safety_blocks_symlinks_traversal_and_flags_executables() {
         .and_then(|s| s.to_str())
         .expect("utf8 filename")
         .len();
-    assert!(fname_bytes <= 180, "expected <= 180 bytes, got {fname_bytes}");
+    assert!(
+        fname_bytes <= 180,
+        "expected <= 180 bytes, got {fname_bytes}"
+    );
 
     // Empty / dot names become safe fallback filename
     let (p_empty, _) = resolve_safe_download_path(&dl_dir, "..").expect("fallback");
@@ -299,7 +338,10 @@ fn internal_pages_escape_html_and_lock_csp() {
 
     let store = ProfileStore::open_in_memory().expect("store");
     store
-        .add_bookmark("https://evil.test/?q=<script>alert(1)</script>", "<img onerror=alert(1)>")
+        .add_bookmark(
+            "https://evil.test/?q=<script>alert(1)</script>",
+            "<img onerror=alert(1)>",
+        )
         .expect("bookmark");
     store
         .record_visit(
@@ -415,10 +457,9 @@ fn packaging_assets_and_zero_emdash_hygiene_check() {
         );
     }
 
-    let desktop = fs::read_to_string(
-        repo_root.join("resources/desktop/org.banyux.RustBrowser.desktop"),
-    )
-    .expect("desktop file");
+    let desktop =
+        fs::read_to_string(repo_root.join("resources/desktop/org.banyux.RustBrowser.desktop"))
+            .expect("desktop file");
     assert!(desktop.contains("Name=BANYUX Rust Browser (Beta)"));
     assert!(desktop.contains("Icon=org.banyux.RustBrowser"));
     assert!(desktop.contains("StartupWMClass=org.banyux.RustBrowser"));
@@ -430,8 +471,14 @@ fn packaging_assets_and_zero_emdash_hygiene_check() {
         assert_ne!(mode & 0o111, 0, "script {script} must be executable");
         if script == "install.sh" {
             let txt = fs::read_to_string(&p).expect("read install.sh");
-            assert!(!txt.contains("xdg-settings"), "must not hijack default browser");
-            assert!(!txt.contains("update-alternatives"), "must not hijack alternatives");
+            assert!(
+                !txt.contains("xdg-settings"),
+                "must not hijack default browser"
+            );
+            assert!(
+                !txt.contains("update-alternatives"),
+                "must not hijack alternatives"
+            );
         }
     }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mukutist
 
-use crate::config::{APP_ID, APP_NAME, BrowserConfig, SearchEngineKind, ThemePreference};
+use crate::config::{BrowserConfig, SearchEngineKind, ThemePreference, APP_ID, APP_NAME};
 use crate::storage::{BookmarkEntry, DownloadEntry, HistoryEntry};
 use std::fmt::Write as _;
 
@@ -41,7 +41,28 @@ pub fn escape_html(input: &str) -> String {
     out
 }
 
-fn page_shell(title: &str, active_route: &str, is_private: bool, body: &str, script: &str) -> String {
+/// Validates that a stored URL is safe to emit inside an internal `banyux://` anchor `href`.
+/// Blocks `javascript:`, `data:`, and other non-navigable schemes while escaping HTML characters.
+pub fn safe_navigable_href(url: &str) -> String {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("banyux://")
+    {
+        escape_html(trimmed)
+    } else {
+        "#".to_string()
+    }
+}
+
+fn page_shell(
+    title: &str,
+    active_route: &str,
+    is_private: bool,
+    body: &str,
+    script: &str,
+) -> String {
     let safe_title = escape_html(title);
     let badge = if is_private {
         r#"<span class="pill private">Private Session</span>"#
@@ -58,11 +79,12 @@ fn page_shell(title: &str, active_route: &str, is_private: bool, body: &str, scr
     ];
     let mut nav_html = String::new();
     for (key, href, label) in nav_links {
-        let cls = if key == active_route { "nav active" } else { "nav" };
-        let _ = write!(
-            nav_html,
-            r#"<a class="{cls}" href="{href}">{label}</a>"#
-        );
+        let cls = if key == active_route {
+            "nav active"
+        } else {
+            "nav"
+        };
+        let _ = write!(nav_html, r#"<a class="{cls}" href="{href}">{label}</a>"#);
     }
 
     format!(
@@ -237,9 +259,10 @@ fn render_newtab(snapshot: &InternalPageData) -> String {
         for bm in snapshot.bookmarks.iter().take(6) {
             let t = escape_html(&bm.title);
             let u = escape_html(&bm.url);
+            let href = safe_navigable_href(&bm.url);
             let _ = write!(
                 bm_html,
-                r#"<a class="tile" href="{u}"><span class="tile-title">{t}</span><span class="tile-sub">{u}</span></a>"#
+                r#"<a class="tile" href="{href}"><span class="tile-title">{t}</span><span class="tile-sub">{u}</span></a>"#
             );
         }
         bm_html.push_str("</div>");
@@ -247,7 +270,9 @@ fn render_newtab(snapshot: &InternalPageData) -> String {
 
     let mut recent_html = String::new();
     if snapshot.is_private {
-        recent_html.push_str(r#"<p class="muted">Private window active. History is not recorded to disk.</p>"#);
+        recent_html.push_str(
+            r#"<p class="muted">Private window active. History is not recorded to disk.</p>"#,
+        );
     } else if snapshot.history.is_empty() {
         recent_html.push_str(r#"<p class="muted">No recently visited sites yet.</p>"#);
     } else {
@@ -255,9 +280,10 @@ fn render_newtab(snapshot: &InternalPageData) -> String {
         for h in snapshot.history.iter().take(6) {
             let t = escape_html(&h.title);
             let u = escape_html(&h.url);
+            let href = safe_navigable_href(&h.url);
             let _ = write!(
                 recent_html,
-                r#"<a class="tile" href="{u}"><span class="tile-title">{t}</span><span class="tile-sub">{u}</span></a>"#
+                r#"<a class="tile" href="{href}"><span class="tile-title">{t}</span><span class="tile-sub">{u}</span></a>"#
             );
         }
         recent_html.push_str("</div>");
@@ -284,8 +310,16 @@ fn render_newtab(snapshot: &InternalPageData) -> String {
   <div class="row-header"><h2>Recently Visited</h2><a class="btn" href="banyux://history/">All History</a></div>
   {recent_html}
 </section>"#,
-        if snapshot.config.https_first { "On" } else { "Off" },
-        if snapshot.config.adblock_enabled { "On" } else { "Off" },
+        if snapshot.config.https_first {
+            "On"
+        } else {
+            "Off"
+        },
+        if snapshot.config.adblock_enabled {
+            "On"
+        } else {
+            "Off"
+        },
     );
 
     let script = r#"
@@ -305,10 +339,11 @@ fn render_bookmarks(snapshot: &InternalPageData) -> String {
         for bm in &snapshot.bookmarks {
             let t = escape_html(&bm.title);
             let u = escape_html(&bm.url);
+            let href = safe_navigable_href(&bm.url);
             let _ = write!(
                 rows,
                 r#"<div class="item-row">
-  <div class="item-main"><div class="item-title"><a href="{u}">{t}</a></div><div class="item-url">{u}</div></div>
+  <div class="item-main"><div class="item-title"><a href="{href}">{t}</a></div><div class="item-url">{u}</div></div>
   <button class="btn danger bm-del" data-url="{u}">Delete</button>
 </div>"#
             );
@@ -341,13 +376,14 @@ fn render_history(snapshot: &InternalPageData) -> String {
         for entry in snapshot.history.iter().take(200) {
             let t = escape_html(&entry.title);
             let u = escape_html(&entry.url);
+            let href = safe_navigable_href(&entry.url);
             let id = entry.id;
             let visits = entry.visit_count;
             let _ = write!(
                 rows,
                 r#"<div class="item-row hist-row" data-text="{t} {u}">
   <div class="item-main">
-    <div class="item-title"><a href="{u}">{t}</a></div>
+    <div class="item-title"><a href="{href}">{t}</a></div>
     <div class="item-url">{u} ({visits} visits)</div>
   </div>
   <button class="btn danger hist-del" data-id="{id}">Remove</button>
@@ -452,7 +488,10 @@ fn render_settings(snapshot: &InternalPageData) -> String {
         } else {
             ""
         };
-        let _ = write!(engine_opts, r#"<option value="{slug}"{sel}>{label}</option>"#);
+        let _ = write!(
+            engine_opts,
+            r#"<option value="{slug}"{sel}>{label}</option>"#
+        );
     }
 
     let mut theme_opts = String::new();
@@ -464,7 +503,10 @@ fn render_settings(snapshot: &InternalPageData) -> String {
         let slug = theme.slug();
         let label = escape_html(theme.label());
         let sel = if theme == cfg.theme { " selected" } else { "" };
-        let _ = write!(theme_opts, r#"<option value="{slug}"{sel}>{label}</option>"#);
+        let _ = write!(
+            theme_opts,
+            r#"<option value="{slug}"{sel}>{label}</option>"#
+        );
     }
 
     let mut profile_opts = String::new();
@@ -677,4 +719,31 @@ document.getElementById("proceed-btn").addEventListener("click", (e) => {{
 </body>
 </html>"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_navigable_href;
+
+    #[test]
+    fn safe_navigable_href_blocks_script_and_data_uris() {
+        assert_eq!(safe_navigable_href("javascript:alert(1)"), "#");
+        assert_eq!(safe_navigable_href("  JaVaScRiPt:alert(1)"), "#");
+        assert_eq!(
+            safe_navigable_href("data:text/html,<script>1</script>"),
+            "#"
+        );
+        assert_eq!(
+            safe_navigable_href("https://example.com/q?a=1&b=2"),
+            "https://example.com/q?a=1&amp;b=2"
+        );
+        assert_eq!(
+            safe_navigable_href("http://localhost:8080/"),
+            "http://localhost:8080/"
+        );
+        assert_eq!(
+            safe_navigable_href("banyux://settings/"),
+            "banyux://settings/"
+        );
+    }
 }

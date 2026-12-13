@@ -78,8 +78,7 @@ impl ProfileSession {
         );
         network_session.set_tls_errors_policy(webkit6::TLSErrorsPolicy::Fail);
 
-        let filter_store =
-            webkit6::UserContentFilterStore::new(&filter_dir.to_string_lossy());
+        let filter_store = webkit6::UserContentFilterStore::new(&filter_dir.to_string_lossy());
         let dl_dir = cfg
             .download_dir
             .clone()
@@ -132,15 +131,17 @@ impl ProfileSession {
         is_private: bool,
         downloads_dir: PathBuf,
         network_session: webkit6::NetworkSession,
-        filter_setup: (Option<webkit6::UserContentFilterStore>, Option<tempfile::TempDir>),
+        filter_setup: (
+            Option<webkit6::UserContentFilterStore>,
+            Option<tempfile::TempDir>,
+        ),
         store: Rc<ProfileStore>,
         cfg: &BrowserConfig,
     ) -> Result<Self, String> {
         let (filter_store, ephemeral_filter_dir) = filter_setup;
         let user_content_manager = webkit6::UserContentManager::new();
         let active_downloads: Rc<RefCell<Vec<ActiveDownload>>> = Rc::new(RefCell::new(Vec::new()));
-        let on_download_notice: DownloadNoticeCallback =
-            Rc::new(RefCell::new(None));
+        let on_download_notice: DownloadNoticeCallback = Rc::new(RefCell::new(None));
 
         let session = Self {
             profile_name,
@@ -434,28 +435,23 @@ impl ProfileSession {
         let tab_ucms = self.tab_ucms.clone();
         let enabled_flag = self.adblock_enabled.clone();
         let rules = glib::Bytes::from_static(content_blocker_rules_json().as_bytes());
-        store.save(
-            "banyux-shield-v1",
-            &rules,
-            Some(&cancel),
-            move |result| {
-                if let Ok(filter) = result {
-                    *active_filter.borrow_mut() = Some(filter.clone());
-                    if *enabled_flag.borrow() {
-                        ucm.add_filter(&filter);
-                        let mut ucms = tab_ucms.borrow_mut();
-                        ucms.retain(|w| {
-                            if let Some(u) = w.upgrade() {
-                                u.add_filter(&filter);
-                                true
-                            } else {
-                                false
-                            }
-                        });
-                    }
+        store.save("banyux-shield-v1", &rules, Some(&cancel), move |result| {
+            if let Ok(filter) = result {
+                *active_filter.borrow_mut() = Some(filter.clone());
+                if *enabled_flag.borrow() {
+                    ucm.add_filter(&filter);
+                    let mut ucms = tab_ucms.borrow_mut();
+                    ucms.retain(|w| {
+                        if let Some(u) = w.upgrade() {
+                            u.add_filter(&filter);
+                            true
+                        } else {
+                            false
+                        }
+                    });
                 }
-            },
-        );
+            }
+        });
     }
 }
 

@@ -18,10 +18,24 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use webkit6::prelude::*;
 
-/// Returns true strictly for BANYUX-owned internal URLs so untrusted websites or iframes
-/// cannot invoke privileged `banyuxBridge` handlers.
+/// Returns true strictly for BANYUX-owned internal routes so untrusted websites,
+/// iframes, or unknown sub-routes cannot invoke privileged `banyuxBridge` handlers.
 pub fn is_trusted_bridge_uri(uri: Option<&str>) -> bool {
-    uri.is_some_and(|u| u.starts_with("banyux://"))
+    let Some(raw) = uri else {
+        return false;
+    };
+    let Some(rest) = raw.strip_prefix("banyux://") else {
+        return false;
+    };
+    let route = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        route.as_str(),
+        "" | "newtab" | "bookmarks" | "history" | "downloads" | "settings" | "about" | "warning"
+    )
 }
 
 pub type MetaChangedCallback = Box<dyn Fn(u64)>;
@@ -146,24 +160,28 @@ impl BrowserTab {
                     }
                     "allow_http_once" => {
                         if let Some(url) = payload.get("url").and_then(|v| v.as_str()) {
-                            if let Some(host) = extract_host_from_url(url) {
-                                tab.tracker
-                                    .borrow_mut()
-                                    .grant_http_fallback(tab.tab_id, host);
+                            if url.starts_with("http://") {
+                                if let Some(host) = extract_host_from_url(url) {
+                                    tab.tracker
+                                        .borrow_mut()
+                                        .grant_http_fallback(tab.tab_id, host);
+                                }
+                                tab.webview.load_uri(url);
                             }
-                            tab.webview.load_uri(url);
                         }
                     }
                     "allow_tls_session" => {
                         if let Some(url) = payload.get("url").and_then(|v| v.as_str()) {
-                            if let Some(host) = extract_host_from_url(url) {
-                                if tab.session.borrow().allow_cached_tls_cert_for_host(host) {
-                                    tab.tracker
-                                        .borrow_mut()
-                                        .grant_tls_exception(host, "User session bypass");
+                            if url.starts_with("https://") {
+                                if let Some(host) = extract_host_from_url(url) {
+                                    if tab.session.borrow().allow_cached_tls_cert_for_host(host) {
+                                        tab.tracker
+                                            .borrow_mut()
+                                            .grant_tls_exception(host, "User session bypass");
+                                    }
                                 }
+                                tab.webview.load_uri(url);
                             }
-                            tab.webview.load_uri(url);
                         }
                     }
                     _ => {
@@ -261,6 +279,9 @@ impl BrowserTab {
                 .and_then(|r| r.uri())
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| "banyux://newtab/".to_string());
+            if url.starts_with("banyux://") && !tab.uri().starts_with("banyux://") {
+                return None;
+            }
             (tab.callbacks.on_open_new_tab)(&url)
         });
 
@@ -342,29 +363,28 @@ impl BrowserTab {
 
         // Explicit user prompt for site permission requests
         let weak_tab = Rc::downgrade(self);
-        self.webview
-            .connect_permission_request(move |wv, request| {
-                let Some(tab) = weak_tab.upgrade() else {
-                    request.deny();
-                    return true;
-                };
-                let uri = wv.uri().map(|s| s.to_string()).unwrap_or_default();
-                let origin = extract_host_from_url(&uri).unwrap_or("unknown origin");
-                let perm_name = if request.is::<webkit6::GeolocationPermissionRequest>() {
-                    "location access"
-                } else if request.is::<webkit6::UserMediaPermissionRequest>() {
-                    "camera / microphone access"
-                } else if request.is::<webkit6::NotificationPermissionRequest>() {
-                    "desktop notifications"
-                } else if request.is::<webkit6::ClipboardPermissionRequest>() {
-                    "clipboard read access"
-                } else {
-                    "device permission"
-                };
+        self.webview.connect_permission_request(move |wv, request| {
+            let Some(tab) = weak_tab.upgrade() else {
+                request.deny();
+                return true;
+            };
+            let uri = wv.uri().map(|s| s.to_string()).unwrap_or_default();
+            let origin = extract_host_from_url(&uri).unwrap_or("unknown origin");
+            let perm_name = if request.is::<webkit6::GeolocationPermissionRequest>() {
+                "location access"
+            } else if request.is::<webkit6::UserMediaPermissionRequest>() {
+                "camera / microphone access"
+            } else if request.is::<webkit6::NotificationPermissionRequest>() {
+                "desktop notifications"
+            } else if request.is::<webkit6::ClipboardPermissionRequest>() {
+                "clipboard read access"
+            } else {
+                "device permission"
+            };
 
-                (tab.callbacks.on_permission_prompt)(origin, perm_name, request.clone());
-                true
-            });
+            (tab.callbacks.on_permission_prompt)(origin, perm_name, request.clone());
+            true
+        });
 
         macro_rules! notify_meta {
             ($connect:ident) => {{
@@ -402,7 +422,8 @@ impl BrowserTab {
             return None;
         }
         let host = extract_host_from_url(uri)?;
-        if is_local_or_private_host(host) || self.tracker.borrow().is_http_exempt(self.tab_id, host) {
+        if is_local_or_private_host(host) || self.tracker.borrow().is_http_exempt(self.tab_id, host)
+        {
             return None;
         }
         self.tracker.borrow_mut().mark_upgraded(self.tab_id, host);
@@ -438,11 +459,12 @@ impl BrowserTab {
         };
         drop(sess);
         let (html, _title) = render_internal_page(uri, &snapshot);
-        let canonical = if uri.contains("://") && uri.split("://").nth(1).is_some_and(|r| !r.is_empty()) {
-            uri.to_string()
-        } else {
-            "banyux://newtab/".to_string()
-        };
+        let canonical =
+            if uri.contains("://") && uri.split("://").nth(1).is_some_and(|r| !r.is_empty()) {
+                uri.to_string()
+            } else {
+                "banyux://newtab/".to_string()
+            };
         self.loading_internal_html.set(true);
         self.webview.load_html(&html, Some(&canonical));
     }
@@ -547,9 +569,8 @@ impl BrowserTab {
 
     pub fn find_next(&self, query: &str) {
         if let Some(fc) = self.webview.find_controller() {
-            let flags = (webkit6::FindOptions::CASE_INSENSITIVE
-                | webkit6::FindOptions::WRAP_AROUND)
-                .bits();
+            let flags =
+                (webkit6::FindOptions::CASE_INSENSITIVE | webkit6::FindOptions::WRAP_AROUND).bits();
             fc.search(query, flags, 500);
             fc.search_next();
         }

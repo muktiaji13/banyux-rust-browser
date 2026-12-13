@@ -133,7 +133,10 @@ impl ProfileStore {
             MAX_TITLE_LEN,
         );
         let now = now_unix_secs();
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         conn.execute(
             "INSERT INTO bookmarks (url, title, created_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(url) DO UPDATE SET title = excluded.title",
@@ -144,14 +147,20 @@ impl ProfileStore {
     }
 
     pub fn remove_bookmark(&self, url: &str) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         conn.execute("DELETE FROM bookmarks WHERE url = ?1", params![url.trim()])
             .map_err(|e| format!("Bookmark delete failed: {e}"))?;
         Ok(())
     }
 
     pub fn is_bookmarked(&self, url: &str) -> Result<bool, String> {
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM bookmarks WHERE url = ?1",
@@ -163,7 +172,10 @@ impl ProfileStore {
     }
 
     pub fn list_bookmarks(&self) -> Result<Vec<BookmarkEntry>, String> {
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare("SELECT id, url, title, created_at FROM bookmarks ORDER BY created_at DESC, id DESC LIMIT 500")
             .map_err(|e| format!("Bookmark query failed: {e}"))?;
@@ -186,7 +198,8 @@ impl ProfileStore {
 
     pub fn record_visit(&self, url: &str, title: &str) -> Result<(), String> {
         let clean_url = clamp_str(url.trim(), MAX_URL_LEN);
-        if clean_url.is_empty() || clean_url.starts_with("banyux://") || clean_url == "about:blank" {
+        if clean_url.is_empty() || clean_url.starts_with("banyux://") || clean_url == "about:blank"
+        {
             return Ok(());
         }
         let clean_title = clamp_str(
@@ -198,7 +211,10 @@ impl ProfileStore {
             MAX_TITLE_LEN,
         );
         let now = now_unix_secs();
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         conn.execute(
             "INSERT INTO history (url, title, visited_at, visit_count) VALUES (?1, ?2, ?3, 1)
              ON CONFLICT(url) DO UPDATE SET
@@ -213,7 +229,10 @@ impl ProfileStore {
 
     pub fn list_history(&self, limit: usize) -> Result<Vec<HistoryEntry>, String> {
         let capped = limit.clamp(1, 500) as i64;
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare("SELECT id, url, title, visited_at, visit_count FROM history ORDER BY visited_at DESC, id DESC LIMIT ?1")
             .map_err(|e| format!("History query failed: {e}"))?;
@@ -236,14 +255,20 @@ impl ProfileStore {
     }
 
     pub fn delete_history_entry(&self, id: i64) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         conn.execute("DELETE FROM history WHERE id = ?1", params![id])
             .map_err(|e| format!("History item delete failed: {e}"))?;
         Ok(())
     }
 
     pub fn clear_history(&self) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         conn.execute("DELETE FROM history", [])
             .map_err(|e| format!("History clear failed: {e}"))?;
         Ok(())
@@ -256,7 +281,10 @@ impl ProfileStore {
         filename: &str,
     ) -> Result<i64, String> {
         let now = now_unix_secs();
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         conn.execute(
             "INSERT INTO downloads (url, dest_path, filename, status, received_bytes, total_bytes, updated_at)
              VALUES (?1, ?2, ?3, 'downloading', 0, 0, ?4)",
@@ -280,7 +308,10 @@ impl ProfileStore {
         error_message: Option<&str>,
     ) -> Result<(), String> {
         let now = now_unix_secs();
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         conn.execute(
             "UPDATE downloads
              SET status = ?1, received_bytes = ?2, total_bytes = ?3, error_message = ?4, updated_at = ?5
@@ -293,7 +324,10 @@ impl ProfileStore {
 
     pub fn list_downloads(&self, limit: usize) -> Result<Vec<DownloadEntry>, String> {
         let capped = limit.clamp(1, 200) as i64;
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare(
                 "SELECT id, url, dest_path, filename, status, received_bytes, total_bytes, error_message, updated_at
@@ -323,7 +357,10 @@ impl ProfileStore {
     }
 
     pub fn save_session_tabs(&self, urls: &[String], active_idx: usize) -> Result<(), String> {
-        let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         let tx = conn
             .transaction()
             .map_err(|e| format!("Session tx failed: {e}"))?;
@@ -347,12 +384,17 @@ impl ProfileStore {
     }
 
     pub fn load_session_tabs(&self) -> Result<(Vec<String>, usize), String> {
-        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| "DB lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare("SELECT url, is_active FROM session_tabs ORDER BY idx ASC")
             .map_err(|e| format!("Session query failed: {e}"))?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
             .map_err(|e| format!("Session map failed: {e}"))?;
         let mut urls = Vec::new();
         let mut active_idx = 0usize;

@@ -47,7 +47,10 @@ fn cli_help_version_doctor_and_status_json_work_without_display() {
     assert!(status.status.success());
     let parsed: serde_json::Value =
         serde_json::from_slice(&status.stdout).expect("valid status JSON");
-    assert_eq!(parsed.get("app_id").and_then(|v| v.as_str()), Some("org.banyux.RustBrowser"));
+    assert_eq!(
+        parsed.get("app_id").and_then(|v| v.as_str()),
+        Some("org.banyux.RustBrowser")
+    );
     assert!(parsed.get("profiles").is_some());
 
     let doctor = Command::new(bin_path())

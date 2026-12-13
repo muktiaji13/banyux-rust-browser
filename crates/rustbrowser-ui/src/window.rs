@@ -11,7 +11,6 @@ use crate::tab::{BrowserTab, TabCallbacks};
 use crate::theme::apply_browser_theme;
 use gtk4::glib;
 use gtk4::prelude::*;
-use webkit6::prelude::*;
 use rustbrowser_core::config::{
     sanitize_profile_name, AppPaths, BrowserConfig, SearchEngineKind, ThemePreference,
 };
@@ -19,6 +18,7 @@ use rustbrowser_core::omnibox::{resolve_omnibox_input, OmniboxResolution};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use webkit6::prelude::*;
 
 /// Launch configuration for constructing a new `BrowserWindow`.
 #[derive(Debug, Clone)]
@@ -89,10 +89,7 @@ impl BrowserWindow {
         let chosen_profile = if opts.is_private {
             "private".to_string()
         } else {
-            let candidate = opts
-                .profile_name
-                .as_deref()
-                .unwrap_or(&cfg.active_profile);
+            let candidate = opts.profile_name.as_deref().unwrap_or(&cfg.active_profile);
             let clean = sanitize_profile_name(candidate).unwrap_or_else(|| "Default".to_string());
             if cfg.active_profile != clean {
                 cfg.active_profile = clean.clone();
@@ -525,8 +522,10 @@ impl BrowserWindow {
             }};
         }
 
-        on_click!(brand_btn, |bw: &Rc<Self>| bw.open_tab_uri("banyux://about/"));
-        on_click!(new_tab_btn, |bw: &Rc<Self>| bw.open_tab_uri("banyux://newtab/"));
+        on_click!(brand_btn, |bw: &Rc<Self>| bw
+            .open_tab_uri("banyux://about/"));
+        on_click!(new_tab_btn, |bw: &Rc<Self>| bw
+            .open_tab_uri("banyux://newtab/"));
         on_click!(home_btn, |bw: &Rc<Self>| {
             let home = bw.config.borrow().home_url.clone();
             if let Some(tab) = bw.active_tab() {
@@ -927,9 +926,7 @@ impl BrowserWindow {
                     if let Some(bw) = w_perm.upgrade() {
                         let alert = gtk4::AlertDialog::builder()
                             .message(format!("Allow {origin} access?"))
-                            .detail(format!(
-                                "The site '{origin}' is requesting {perm_name}."
-                            ))
+                            .detail(format!("The site '{origin}' is requesting {perm_name}."))
                             .buttons(["Block", "Allow"])
                             .cancel_button(0)
                             .default_button(0)
@@ -1151,7 +1148,8 @@ impl BrowserWindow {
 
         if tab.is_loading() {
             self.reload_btn.set_icon_name("process-stop-symbolic");
-            self.progress_bar.set_fraction(tab.progress().clamp(0.05, 1.0));
+            self.progress_bar
+                .set_fraction(tab.progress().clamp(0.05, 1.0));
             self.progress_bar.set_visible(true);
         } else {
             self.reload_btn.set_icon_name("view-refresh-symbolic");
@@ -1186,8 +1184,8 @@ impl BrowserWindow {
             return;
         };
         let uri = tab.uri();
-        if uri.starts_with("banyux://") {
-            self.show_toast("Internal browser pages cannot be bookmarked");
+        if !uri.starts_with("https://") && !uri.starts_with("http://") {
+            self.show_toast("Only HTTP/HTTPS web pages can be bookmarked");
             return;
         }
         let store_res = {

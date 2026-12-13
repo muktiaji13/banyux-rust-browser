@@ -155,8 +155,7 @@ impl BrowserConfig {
             }
         }
 
-        let content =
-            toml::to_string_pretty(self).map_err(|e| format!("Serialize error: {e}"))?;
+        let content = toml::to_string_pretty(self).map_err(|e| format!("Serialize error: {e}"))?;
         let tmp_name = format!(
             ".{}.tmp.{}",
             path.file_name()

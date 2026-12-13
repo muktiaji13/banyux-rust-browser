@@ -4,7 +4,9 @@
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
-use rustbrowser_core::config::{sanitize_profile_name, AppPaths, BrowserConfig, APP_ID, APP_NAME, BIN_NAME};
+use rustbrowser_core::config::{
+    sanitize_profile_name, AppPaths, BrowserConfig, APP_ID, APP_NAME, BIN_NAME,
+};
 use rustbrowser_core::omnibox::{resolve_omnibox_input, OmniboxResolution};
 use rustbrowser_core::pages::{render_internal_page, InternalPageData};
 use rustbrowser_core::storage::ProfileStore;
@@ -192,8 +194,8 @@ fn register_banyux_scheme(paths: &AppPaths) {
             .map(|u| u.to_string())
             .unwrap_or_else(|| "banyux://newtab/".to_string());
         let cfg = BrowserConfig::load_or_default(&scheme_paths.config_file);
-        let prof_name = sanitize_profile_name(&cfg.active_profile)
-            .unwrap_or_else(|| "Default".to_string());
+        let prof_name =
+            sanitize_profile_name(&cfg.active_profile).unwrap_or_else(|| "Default".to_string());
         let db_path = scheme_paths.profile_dir(&prof_name).join("profile.db");
         let store = ProfileStore::open(&db_path).ok();
         let snapshot = InternalPageData {
@@ -227,14 +229,16 @@ fn register_banyux_scheme(paths: &AppPaths) {
 fn resolve_cli_urls(raw_urls: &[String], cfg: &BrowserConfig) -> Vec<String> {
     raw_urls
         .iter()
-        .filter_map(|raw| match resolve_omnibox_input(
-            raw,
-            cfg.default_search_engine,
-            cfg.custom_search_template.as_deref(),
-            false,
-        ) {
-            OmniboxResolution::Navigate(u) | OmniboxResolution::Internal(u) => Some(u),
-            OmniboxResolution::Blocked { .. } => None,
+        .filter_map(|raw| {
+            match resolve_omnibox_input(
+                raw,
+                cfg.default_search_engine,
+                cfg.custom_search_template.as_deref(),
+                false,
+            ) {
+                OmniboxResolution::Navigate(u) | OmniboxResolution::Internal(u) => Some(u),
+                OmniboxResolution::Blocked { .. } => None,
+            }
         })
         .collect()
 }

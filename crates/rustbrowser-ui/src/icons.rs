@@ -11,18 +11,16 @@ pub fn banyux_brand_svg() -> &'static str {
 
 /// Returns a decoded 64x64 `gdk4::Texture` of the BANYUX Rust Browser logo.
 pub fn banyux_brand_texture_64() -> Option<gdk::Texture> {
-    let png_bytes = include_bytes!(
-        "../../../resources/icons/hicolor/64x64/apps/org.banyux.RustBrowser.png"
-    );
+    let png_bytes =
+        include_bytes!("../../../resources/icons/hicolor/64x64/apps/org.banyux.RustBrowser.png");
     let bytes = glib::Bytes::from_static(png_bytes);
     gdk::Texture::from_bytes(&bytes).ok()
 }
 
 /// Returns a decoded 16x16 `gdk4::Texture` fallback for internal `banyux://` tabs.
 pub fn banyux_brand_texture_16() -> Option<gdk::Texture> {
-    let png_bytes = include_bytes!(
-        "../../../resources/icons/hicolor/16x16/apps/org.banyux.RustBrowser.png"
-    );
+    let png_bytes =
+        include_bytes!("../../../resources/icons/hicolor/16x16/apps/org.banyux.RustBrowser.png");
     let bytes = glib::Bytes::from_static(png_bytes);
     gdk::Texture::from_bytes(&bytes).ok()
 }

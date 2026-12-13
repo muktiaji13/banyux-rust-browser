@@ -60,10 +60,7 @@ fn build_icon_row(
         row.append(&sc_lbl);
     }
 
-    let btn = gtk4::Button::builder()
-        .child(&row)
-        .has_frame(false)
-        .build();
+    let btn = gtk4::Button::builder().child(&row).has_frame(false).build();
     btn.add_css_class("banyux-menu-item");
     (btn, icon)
 }
@@ -109,12 +106,12 @@ pub fn build_hamburger_menu(callbacks: HamburgerCallbacks) -> HamburgerMenu {
 
     list.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    add_action_row!(
-        "starred-symbolic",
-        "Bookmarks",
-        Some("Ctrl+D"),
-        |c: &Rc<HamburgerCallbacks>| (c.on_open_uri)("banyux://bookmarks/")
-    );
+    add_action_row!("starred-symbolic", "Bookmarks", Some("Ctrl+D"), |c: &Rc<
+        HamburgerCallbacks,
+    >| (c
+        .on_open_uri)(
+        "banyux://bookmarks/"
+    ));
     add_action_row!(
         "document-open-recent-symbolic",
         "History",
@@ -183,12 +180,12 @@ pub fn build_hamburger_menu(callbacks: HamburgerCallbacks) -> HamburgerMenu {
 
     list.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-    add_action_row!(
-        "preferences-system-symbolic",
-        "Settings",
-        None,
-        |c: &Rc<HamburgerCallbacks>| (c.on_open_uri)("banyux://settings/")
-    );
+    add_action_row!("preferences-system-symbolic", "Settings", None, |c: &Rc<
+        HamburgerCallbacks,
+    >| (c
+        .on_open_uri)(
+        "banyux://settings/"
+    ));
     add_action_row!(
         "help-about-symbolic",
         "About BANYUX Browser",

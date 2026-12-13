@@ -75,8 +75,12 @@ pub fn sanitize_download_filename(suggested_name: &str) -> String {
 }
 
 fn verify_real_directory_no_symlink(dir: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(dir)
-        .map_err(|e| format!("download directory '{}' is inaccessible: {e}", dir.display()))?;
+    let meta = fs::symlink_metadata(dir).map_err(|e| {
+        format!(
+            "download directory '{}' is inaccessible: {e}",
+            dir.display()
+        )
+    })?;
     if meta.file_type().is_symlink() {
         return Err(format!(
             "download directory '{}' cannot be a symbolic link",

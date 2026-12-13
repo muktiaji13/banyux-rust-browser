@@ -71,7 +71,10 @@ pub fn build_search_url(
 ) -> String {
     let encoded = percent_encode_query(query.trim());
     if engine == SearchEngineKind::Custom {
-        if let Some(tpl) = custom_template.map(str::trim).filter(|t| t.contains("{query}")) {
+        if let Some(tpl) = custom_template
+            .map(str::trim)
+            .filter(|t| t.contains("{query}"))
+        {
             if tpl.starts_with("https://") || tpl.starts_with("http://") {
                 return tpl.replace("{query}", &encoded);
             }
@@ -104,7 +107,9 @@ pub fn resolve_omnibox_input(
     }
 
     let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("javascript:") || lower.starts_with("vbscript:") || lower.starts_with("data:")
+    if lower.starts_with("javascript:")
+        || lower.starts_with("vbscript:")
+        || lower.starts_with("data:")
     {
         return OmniboxResolution::Blocked {
             reason: "Blocked unsafe URI scheme in address bar".to_string(),
@@ -113,7 +118,11 @@ pub fn resolve_omnibox_input(
 
     if lower.starts_with("banyux://") {
         let rest = &trimmed["banyux://".len()..];
-        let page = rest.split(['/', '?', '#']).next().unwrap_or("newtab").to_ascii_lowercase();
+        let page = rest
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("newtab")
+            .to_ascii_lowercase();
         let canonical = match page.as_str() {
             "" | "newtab" => "banyux://newtab/".to_string(),
             "bookmarks" | "history" | "downloads" | "settings" | "about" => {
@@ -197,7 +206,9 @@ pub fn is_safe_external_uri(uri: &str) -> Result<(), String> {
                 Ok(())
             }
         }
-        _ => Err(format!("Blocked unsupported external URI scheme '{scheme}'")),
+        _ => Err(format!(
+            "Blocked unsupported external URI scheme '{scheme}'"
+        )),
     }
 }
 
