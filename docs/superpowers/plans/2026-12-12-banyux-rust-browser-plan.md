@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build `BANYUX Rust Browser (Beta)` (`banyux-rust-browser`, `org.banyux.RustBrowser`), an ultra-lightweight native Linux Rust + GTK4 + WebKitGTK 6.0 browser in `/home/mukti/Projects/SO/banyux-rust-browser`, install it locally under `/home/mukti/.local`, measure real Celeron N4020 startup/memory usage, and push to `git@github.com:muktiaji13/banyux-rust-browser.git`.
+**Goal:** Build `BANYUX Rust Browser (Beta)` (`banyux-rust-browser`, `org.banyux.RustBrowser`), a lightweight native Linux Rust + GTK4 + WebKitGTK 6.0 browser in `/home/mukti/Projects/SO/banyux-rust-browser`, install it locally under `/home/mukti/.local`, measure real Celeron N4020 startup/memory usage, and push to `git@github.com:muktiaji13/banyux-rust-browser.git`.
 
 **Architecture:** Workspace with three crates: `rustbrowser-core` (pure Rust config, omnibox/URL validation, HTTPS-First policy helper, SQLite profile storage, WebKit Content Blocker rules, download safety, and offline CSP-locked `banyux://` HTML pages), `rustbrowser-ui` (GTK4 + `webkit6` browser shell where each `BrowserWindow` owns its `ProfileSession` with isolated `NetworkSession` and live `WebView` tabs inside a `gtk4::Stack`), and `banyux-rust-browser` (non-root CLI/GUI entrypoint, custom URI scheme registration, `HANDLES_COMMAND_LINE` routing).
 
@@ -24,9 +24,9 @@
 ## Review Focus
 
 1. **HTTPS-First upgrade/fallback loop:** Public `http://example.com` upgrades once to `https://example.com`; if TLS/network fails, `HttpsUpgradeTracker` marks `(tab_id, host)` as explicitly exempted after user clicks `"Continue to HTTP Site"` so navigating back or reloading does not loop infinitely, while `localhost`, `127.0.0.1`, `::1`, `*.local`, and RFC1918 LAN IPs stay exempt from upgrade. (Test pinned in Task 2 + Task 7.)
-2. **Omnibox & external URI injection:** Inputs starting with `javascript:`, `data:`, `vbscript:`, or dangerous `mailto:-flag` CLI-injection payloads are rejected cleanly rather than navigated or passed to external launchers; search queries with dots/spaces (e.g. `"rust 1.80 release"`) route to Google Search rather than failing DNS lookup. (Test pinned in Task 2.)
+2. **Omnibox & external URI injection:** Inputs starting with `javascript:`, `data:`, `vbscript:`, or dangerous `mailto:-flag` CLI-injection payloads are rejected rather than navigated or passed to external launchers; search queries with dots/spaces (e.g. `"rust 1.80 release"`) route to Google Search rather than failing DNS lookup. (Test pinned in Task 2.)
 3. **Private window & multi-profile link isolation:** Opening an external URL via secondary CLI invocation (`HANDLES_COMMAND_LINE`) while only a Private window is open opens a new non-private Default window instead of routing into Private browsing, and `--private` never writes history/session rows to disk SQLite. (Test pinned in Task 3 + Task 7.)
-4. **Symlink & traversal download attacks:** A server `Content-Disposition` filename like `../../.bashrc` or saving into a symlinked downloads directory is sanitized/rejected via `O_NOFOLLOW` checks, and duplicate filenames auto-increment cleanly (`report (1).pdf`) without overwriting. (Test pinned in Task 4.)
+4. **Symlink & traversal download attacks:** A server `Content-Disposition` filename like `../../.bashrc` or saving into a symlinked downloads directory is sanitized/rejected via `O_NOFOLLOW` checks, and duplicate filenames auto-increment (`report (1).pdf`) without overwriting. (Test pinned in Task 4.)
 5. **Untrusted page calling `banyux://` JS bridge:** Only tabs whose `webkit6::WebView::uri()` starts with `banyux://` are permitted to trigger `banyux://` actions (clear history, toggle adblock, change search engine, switch profile); remote `https://` pages calling the script message channel are dropped. (Test pinned in Task 4 + Task 7.)
 
 ---
@@ -42,7 +42,7 @@
   - `src/adblock.rs`: WebKit Content Blocker JSON rule set generator
   - `src/download_safety.rs`: Safe filename sanitizer, `O_NOFOLLOW` target directory validation, collision-free path resolver, executable extension detector
   - `src/pages.rs`: Offline CSP-locked HTML/CSS templates for `banyux://newtab`, `banyux://bookmarks`, `banyux://history`, `banyux://downloads`, `banyux://settings`, `banyux://about`, plus `http-warning` / `tls-warning` error pages
-  - `tests/core_comprehensive_tests.rs`: Comprehensive core unit & security regression tests
+  - `tests/core_comprehensive_tests.rs`: Core unit & security regression tests
 - `crates/rustbrowser-ui/Cargo.toml`, `src/lib.rs`
   - `src/theme.rs`: BANYUX Blue & Dark/Light Slate GTK4 stylesheet (`popover`, tabs, omnibox pill, find bar, scrollbars)
   - `src/icons.rs`: Brand SVG loader + symbolic helper icons
@@ -190,7 +190,7 @@
   Bind `webkit6::NetworkSession::new_ephemeral()` for private mode and `webkit6::NetworkSession::new(Some(...), Some(...))` for named profiles; wire `UserContentFilterStore` asynchronously to load `content_blocker_rules_json()` when `adblock_enabled` is true; bind `network_session.connect_download_started` cleanly to a download state list (`ActiveDownload`) using `resolve_safe_download_path`.
 
 - [ ] **Step 4: Run `cargo check` and `xvfb-run cargo test` to verify GREEN**
-  Expected: PASS cleanly with zero clippy warnings.
+  Expected: PASS with zero clippy warnings.
 
 - [ ] **Step 5: Commit Task 4**
 
@@ -209,7 +209,7 @@
   - `BrowserTab::new(tab_id: u64, session: &ProfileSession, initial_uri: &str, callbacks: TabCallbacks) -> Rc<Self>`
   - `BrowserTab::{widget, webview, load_uri, go_back, go_forward, reload_or_stop, can_go_back, can_go_forward, is_loading, progress, title, uri, is_https, is_muted, toggle_mute, favicon_paintable, find_next, find_prev, clear_find, open_devtools}`
 
-- [ ] **Step 1: Implement `BrowserTab` cleanly wrapping `webkit6::WebView` and `UserContentManager`**
+- [ ] **Step 1: Implement `BrowserTab` wrapping `webkit6::WebView` and `UserContentManager`**
   - Register `banyuxBridge` script message handler gated strictly on `webview.uri().is_some_and(|u| u.starts_with("banyux://") || u.starts_with("about:"))`!
   - Wire `decide-policy`: external schemes validated via `is_safe_external_uri` (prompt or launch safely); HTTPS-First upgrade on navigation policy with `HttpsUpgradeTracker` loop guard.
   - Wire `create` signal: open `target="_blank"` / JS popups inside `on_open_new_tab` (never launching external Chrome/Firefox).

@@ -14,7 +14,7 @@
 
 BANYUX OS already has a full Chromium/CEF-based browser (`BANYUX Browser`), which prioritizes Chrome extension compatibility at the cost of a ~285 MB runtime footprint (`libcef.so`), slower startup, Chromium UI constraints, and ~750+ MB memory usage under normal workloads.
 
-The user wants a separate **BANYUX Rust Browser (Beta)** focused first and foremost on being **the lightest, fastest-opening native Rust desktop browser** for Linux and BANYUX OS (tuned for Intel Celeron N4020, 8 GB RAM, Intel UHD 600), with complete control over its UI in Rust so it looks clean, modern, and Firefox-inspired using the professional BANYUX Blue & Dark Slate design language.
+The user wants a separate **BANYUX Rust Browser (Beta)** focused on being a **lightweight, fast-opening native Rust desktop browser** for Linux and BANYUX OS (tuned for Intel Celeron N4020, 8 GB RAM, Intel UHD 600), with full control over its UI in Rust so it looks clean, modern, and Firefox-inspired using the BANYUX Blue & Dark Slate design language.
 
 (Note: An experimental Servo-engine build would be a separate future project named *BANYUX Browser Servo Base (Beta)* and is explicitly out of scope here.)
 
@@ -30,7 +30,7 @@ The user wants a separate **BANYUX Rust Browser (Beta)** focused first and forem
    - Multi-tab browsing using a `gtk4::Stack` of live `WebView` instances so switching tabs **never reloads or discards** other tabs unnecessarily.
    - Real website favicons in tabs, loading progress indicator, HTTPS/TLS status icon, tab mute, Ctrl+T / Ctrl+W / Ctrl+Shift+T / Ctrl+Tab / Ctrl+L / Ctrl+R / Ctrl+F / Ctrl+D / Ctrl+H / Ctrl+J / Ctrl+Shift+N / F11 fullscreen.
    - Custom `banyux://` internal pages (`banyux://newtab`, `banyux://history`, `banyux://bookmarks`, `banyux://downloads`, `banyux://settings`, `banyux://about`) with Google search bar & quick links on New Tab.
-   - Popups & `target="_blank"` links open cleanly inside BANYUX Rust Browser (new tab) instead of launching an external Chromium/Firefox instance.
+   - Popups & `target="_blank"` links open inside BANYUX Rust Browser (new tab) instead of launching an external Chromium/Firefox instance.
    - Persistent SQLite storage for Bookmarks, History (capped/clean layout without overflowing boxes), Download records, and TOML configuration.
    - Multiple isolated user Profiles (`Default`, custom profiles backed by separate `webkit6::NetworkSession` data/cache directories) and isolated Private Browsing (`NetworkSession::new_ephemeral()`).
    - Built-in lightweight ad/tracker blocking via WebKit `UserContentFilterStore` rules (toggleable per-profile/global).
@@ -54,7 +54,7 @@ The user wants a separate **BANYUX Rust Browser (Beta)** focused first and forem
 ## 3. Approaches Considered
 
 ### Approach A (Selected): Rust + GTK4 + WebKitGTK 6.0 (`webkit6 = "0.6.1"`)
-- **How it works:** Pure Rust application embedding `webkit6::WebView` widgets inside a custom `gtk4::ApplicationWindow` (tab bar, compact address bar, iconized menu popover, Find-in-Page bar, Downloads popover, History/Bookmarks/Profile management).
+- **How it works:** Pure Rust application embedding `webkit6::WebView` widgets inside a custom `gtk4::ApplicationWindow` (tab bar, compact address bar, menu popover with icons, Find-in-Page bar, Downloads popover, History/Bookmarks/Profile management).
 - **Trade-offs:**
   - *Pros:* Shared OS `webkitgtk-6.0` (already installed at `2.54.3`), fast launch, ~200-350 MB typical footprint, full Rust control over UI/tabs/menus/favicons/shortcuts, built-in WebKit multi-process model + sandbox, `NetworkSession` for true profile/ephemeral isolation, `UserContentFilterStore` for zero-extension ad/tracker blocking, fast Google/YouTube compatibility.
   - *Cons:* No Chrome/WebExtensions runtime; depends on host `webkitgtk-6.0` / `gstreamer` codecs.
@@ -75,11 +75,11 @@ The user wants a separate **BANYUX Rust Browser (Beta)** focused first and forem
   - `config.rs`: XDG paths (`~/.config/banyux-rust-browser/config.toml`), settings (`default_search_engine`, `theme`, `adblock_enabled`, `https_first`, `restore_session`, `home_url`), validation & atomic `0600` writes.
   - `omnibox.rs`: URL vs search query classifier (handles schemes, IPv4/IPv6, `localhost:port`, domain TLDs like `youtube.com`, `banyux://`, dangerous URI rejection like invalid `mailto:` CLI flags or `javascript:` URL bar execution), search URL builder (`google`, `duckduckgo`, `bing`, `brave`, custom `{query}` template).
   - `storage.rs`: SQLite store (`bookmarks`, `history` with bounded titles/URLs, `downloads`, `profiles`, `session_tabs`) with `WAL` mode, URL length clamping, and per-profile DB separation.
-  - `adblock.rs`: Built-in WebKit Content Blocker JSON rule generator (blocking common tracker/ad domains cleanly without runtime overhead).
+  - `adblock.rs`: Built-in WebKit Content Blocker JSON rule generator (blocking common tracker/ad domains with minimal runtime overhead).
   - `download_safety.rs`: Destination validation, `O_NOFOLLOW` symlink checks, safe filename sanitization, collision renaming (`file (1).ext`), executable warning prompt flag.
   - `pages.rs`: Static/CSP-locked offline HTML/CSS generator for `banyux://newtab`, `banyux://history`, `banyux://bookmarks`, `banyux://downloads`, `banyux://settings`, `banyux://about` (strict BANYUX Blue palette, no overflowing URL boxes, interactive bridge via `webkit6` `UserScript` / `UserContentManager` message handler or URL navigation action).
 - `crates/rustbrowser-ui/` - GTK4 + `webkit6` Browser Shell:
-  - `theme.rs`: BANYUX Professional Blue & Graphite Slate GTK4 CSS (`popover` styled cleanly without thick black outer borders, Firefox-style rounded active tabs, subtle borderless pill omnibox, crisp scrollbar).
+  - `theme.rs`: BANYUX Professional Blue & Graphite Slate GTK4 CSS (`popover` styled without thick black outer borders, Firefox-style rounded active tabs, subtle borderless pill omnibox, crisp scrollbar).
   - `icons.rs`: Embedded custom BANYUX Rust Browser SVG/PNG logo & monochrome symbolic UI icons (ensure every hamburger menu row has an icon + label).
   - `tab.rs`: `BrowserTab` holding a live `webkit6::WebView`, `FindController`, favicon `Texture` cache, loading fraction, TLS state, muted state, title, and URI inside a `gtk4::Stack` page (switching tabs never reloads!).
   - `window.rs`: `BrowserWindow` with:
@@ -89,7 +89,7 @@ The user wants a separate **BANYUX Rust Browser (Beta)** focused first and forem
     - Popover menus for Hamburger Menu, Profile Manager (switch/create profile, open Private window), Bookmarks quick list, and Downloads progress/history.
     - Signal handling on `WebView`: `decide-policy` (HTTPS-First upgrade / external scheme confirmation / blocking unsafe schemes), `create` (popups/`target="_blank"` -> open in new tab in same window), `load-changed`, `notify::uri`, `notify::title`, `notify::favicon`, `notify::estimated-load-progress`, `download-started` (`NetworkSession` download signal -> safe download handler), `permission-request` (prompt user per origin for camera/mic/geolocation/notifications).
 - `apps/banyux-rust-browser/` - Binary entrypoint (`main.rs`):
-  - Non-root guard (`geteuid() == 0` exits cleanly with error).
+  - Non-root guard (`geteuid() == 0` exits with an error).
   - CLI options: `--help`, `--version`, `--doctor`, `--status-json`, `--private`, `--profile <NAME>`, `--no-maximize`, `--quit-after-ms <MS>`, `[URL]...`.
   - Sets `GSK_RENDERER=cairo` if unset before GTK init.
   - Registers `banyux` custom URI scheme on WebKit `WebContext` / `NetworkSession`.
@@ -108,7 +108,7 @@ To keep Beta planning unambiguous and aligned with existing BANYUX conventions:
    - `banyux://` internal actions bind through a per-`BrowserTab` `UserContentManager` script message handler gated on `webview.uri().starts_with("banyux://")`, ensuring every internal page talks strictly to its own window's profile session.
 
 2. **HTTPS-First & TLS Failure Policy:**
-   - Exempt `localhost`, `*.localhost`, `127.0.0.1`, `::1`, `*.local`, and RFC1918 private LAN subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) from HTTPS-First automatic upgrades so local routers and dev servers work smoothly.
+   - Exempt `localhost`, `*.localhost`, `127.0.0.1`, `::1`, `*.local`, and RFC1918 private LAN subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) from HTTPS-First automatic upgrades so local routers and dev servers work normally.
    - Public `http://` navigations attempt `https://` first; if that upgraded attempt fails, `BrowserTab` tracks a per-tab/host temporary exemption and shows an explicit warning interstitial with `"Continue to HTTP Site"` (preventing silent downgrade and infinite loops).
    - Invalid/self-signed TLS certificates (`load-failed-with-tls-errors`) block by default and offer an explicit session-only per-host exception button.
 

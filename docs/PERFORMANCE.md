@@ -31,6 +31,6 @@ WebKitGTK enforces strict multi-process sandboxing (`bwrap` + `xdg-dbus-proxy` +
 
 ## Architectural Observations
 
-1. **Multi-Tab Stability Without Reloading:** Tabs reside in a single `gtk4::Stack` (`set_visible_child_name`), preserving scroll state and DOM state cleanly on switch (~26-30 MiB PSS per live WebKit tab) without destroying or reloading tabs.
-2. **Cairo GSK + DMA-BUF Guard:** Under `GSK_RENDERER=cairo` (or X11/Xvfb displays without DRI3), leaving WebKitGTK's DMA-BUF renderer enabled causes white/blank webview backing textures. Automatically defaulting `WEBKIT_DISABLE_DMABUF_RENDERER=1` alongside `GSK_RENDERER=cairo` prevents blank viewports reliably.
-3. **Ad & Tracker Filter Note:** WebKit's `UserContentFilterStore` rejects `|` disjunctions inside `url-filter` regexes; rules in `crates/rustbrowser-core/src/adblock.rs` avoid disjunctions so native compilation succeeds cleanly.
+1. **Multi-Tab Stability Without Reloading:** Tabs reside in a single `gtk4::Stack` (`set_visible_child_name`), preserving scroll state and DOM state on switch (~26-30 MiB PSS per live WebKit tab) without destroying or reloading tabs.
+2. **Cairo GSK + DMA-BUF Guard:** Under `GSK_RENDERER=cairo` (or X11/Xvfb displays without DRI3), leaving WebKitGTK's DMA-BUF renderer enabled causes white/blank webview backing textures. Automatically defaulting `WEBKIT_DISABLE_DMABUF_RENDERER=1` alongside `GSK_RENDERER=cairo` prevents blank viewports.
+3. **Ad & Tracker Filter Note:** WebKit's `UserContentFilterStore` rejects `|` disjunctions inside `url-filter` regexes; rules in `crates/rustbrowser-core/src/adblock.rs` avoid disjunctions so native compilation succeeds.
