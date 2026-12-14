@@ -112,12 +112,22 @@ impl BrowserWindow {
             format!("BANYUX Rust Browser (Beta) - {chosen_profile}")
         };
 
+        let (def_w, def_h) = gtk4::gdk::Display::default()
+            .and_then(|d| d.monitors().item(0))
+            .and_downcast::<gtk4::gdk::Monitor>()
+            .map(|m| {
+                let g = m.geometry();
+                (g.width().clamp(720, 1280), g.height().clamp(480, 800))
+            })
+            .unwrap_or((1280, 800));
+
         let window = gtk4::ApplicationWindow::builder()
             .application(app)
             .title(&title)
-            .default_width(1280)
-            .default_height(800)
+            .default_width(def_w)
+            .default_height(def_h)
             .build();
+        window.set_size_request(620, 420);
         window.add_css_class("banyux-browser-window");
 
         // Header + Tab Strip (inside WindowHandle for native window drag)
@@ -253,6 +263,8 @@ impl BrowserWindow {
         let prof_icon = gtk4::Image::from_icon_name("avatar-default-symbolic");
         prof_icon.set_pixel_size(15);
         let prof_lbl = gtk4::Label::new(Some(&profile_label));
+        prof_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        prof_lbl.set_max_width_chars(14);
         profile_btn_box.append(&prof_icon);
         profile_btn_box.append(&prof_lbl);
 
@@ -272,6 +284,8 @@ impl BrowserWindow {
         let tab_stack = gtk4::Stack::builder()
             .hexpand(true)
             .vexpand(true)
+            .hhomogeneous(false)
+            .vhomogeneous(false)
             .transition_type(gtk4::StackTransitionType::None)
             .build();
 
@@ -309,8 +323,9 @@ impl BrowserWindow {
             .reveal_child(false)
             .build();
 
+        window.set_titlebar(Some(&header_handle));
+
         let root_vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        root_vbox.append(&header_handle);
         root_vbox.append(&toolbar);
         root_vbox.append(&progress_bar);
         root_vbox.append(&web_overlay);
